@@ -60,6 +60,33 @@ body {
 .title { font-weight: 700; font-size: 14px; }
 .subtitle { font-size: 11px; color: var(--muted); }
 
+.refresh-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.refresh-btn:hover {
+  color: var(--text);
+  border-color: rgba(56, 189, 248, 0.5);
+  background: #243247;
+}
+.refresh-btn.spinning svg {
+  animation: spin360 0.8s linear infinite;
+}
+@keyframes spin360 {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .icon-btn, .btn {
   border: 1px solid var(--border);
   border-radius: 8px;

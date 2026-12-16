@@ -648,6 +648,51 @@ el("select-all-toggle").addEventListener("change", (e) => {
   renderTimeline();
 });
 
+async function handleReconnect() {
+  const btn = el("reconnect-btn");
+  if (!btn || btn.classList.contains("spinning")) return;
+  btn.classList.add("spinning");
+  try {
+    // Step 1: Reload bundled local pairing config and probe health
+    const bundled = await readBundledLocalConfig();
+    if (bundled) {
+      settings.port = bundled.port;
+      settings.token = bundled.token;
+      await chrome.storage.local.set({ port: settings.port, token: settings.token });
+    }
+    const online = await checkHealth();
+    if (online) {
+      await refreshSessions();
+      showToast("本机服务已刷新连接", false);
+      return;
+    }
+    // Step 2: Offline -> try auto-restarting local thaicue serve via Native Messaging host
+    showToast("正在尝试自动重启本机服务…", false);
+    const resp = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: "RESET_AND_RESTART" }, (r) => resolve(r || {}));
+    });
+    if (resp && resp.ok) {
+      const reBundled = await readBundledLocalConfig();
+      if (reBundled) {
+        settings.port = reBundled.port;
+        settings.token = reBundled.token;
+        await chrome.storage.local.set({ port: settings.port, token: settings.token });
+      }
+      const nowOk = await checkHealth();
+      if (nowOk) {
+        await refreshSessions();
+        showToast("已自动重启本机服务并重新连接", false);
+        return;
+      }
+    }
+    showToast((resp && resp.error) || "未连接到本机服务，请启动 thaicue serve", true);
+  } finally {
+    btn.classList.remove("spinning");
+  }
+}
+
+el("reconnect-btn").addEventListener("click", handleReconnect);
+
 el("search-input").addEventListener("input", renderTimeline);
 el("only-key-toggle").addEventListener("change", renderTimeline);
 el("export-txt-btn").addEventListener("click", handleExportTxt);

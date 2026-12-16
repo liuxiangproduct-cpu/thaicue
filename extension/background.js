@@ -498,6 +498,32 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
     return true;
   }
+  if (msg.type === "RESET_AND_RESTART") {
+    chunkQueue.length = 0;
+    const settingsPromise = getSettings();
+    settingsPromise.then((st) => {
+      if (!chrome.runtime.sendNativeMessage) {
+        sendResponse({ ok: false, nativeAvailable: false, error: "当前浏览器环境不支持原生服务拉起" });
+        return;
+      }
+      chrome.runtime.sendNativeMessage(
+        "com.thaicue.host",
+        { action: "restart_serve", port: st.port || 18765 },
+        (nativeResp) => {
+          if (chrome.runtime.lastError || !nativeResp) {
+            sendResponse({
+              ok: false,
+              nativeAvailable: false,
+              error: "未检测到本机服务，请先启动 thaicue serve（或让 AI 重启本机服务）",
+            });
+            return;
+          }
+          sendResponse({ ok: Boolean(nativeResp.ok), nativeAvailable: true, ...nativeResp });
+        }
+      );
+    });
+    return true;
+  }
   if (msg.type === "UPDATE_OVERLAY") {
     const targetTab = msg.tabId || state.tabId;
     if (targetTab) {

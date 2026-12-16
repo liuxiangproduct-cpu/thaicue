@@ -13,8 +13,8 @@ import uuid
 SKILL = Path(__file__).resolve().parents[1]
 PARTS = ("SKILL.md", "agents/openai.yaml", "scripts/cues.py", "scripts/media.py",
          "scripts/translate.py", "scripts/bootstrap.py", "scripts/serve.py",
-         "scripts/example.py", "scripts/thaicue.py", "scripts/install.py",
-         "scripts/tc.ps1", "scripts/tc.sh")
+         "scripts/native_host.py", "scripts/example.py", "scripts/thaicue.py",
+         "scripts/install.py", "scripts/tc.ps1", "scripts/tc.sh")
 
 
 def digest(path):
