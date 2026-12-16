@@ -283,12 +283,19 @@
         }).catch(() => {});
       }
 
-      // Replay cached cues smoothly on single-video loop without re-translating
+      // Replay cached cues with <100ms precision on single-video loop without re-translating
       const list = cachedCuesByVideo[currentVideoKey];
       if (!st.isLive && list && list.length && st.currentTimeMs >= 0) {
-        const hit = list.find(
-          (c) => st.currentTimeMs >= (c.start - 250) && st.currentTimeMs <= (c.end + 350)
-        );
+        const t = st.currentTimeMs;
+        // Prefer the latest cue whose spoken interval covers t (never stick on an expired cue).
+        let hit = null;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const c = list[i];
+          if (t >= (c.start - 100) && t <= (c.end + 120)) {
+            hit = c;
+            break;
+          }
+        }
         if (hit && hit.id !== lastRenderedCueId) {
           lastRenderedCueId = hit.id;
           lastCue = hit;
@@ -299,9 +306,13 @@
             videoKey: currentVideoKey,
             cueId: hit.id,
           }).catch(() => {});
+        } else if (!hit && lastCue && lastRenderedCueId !== null && (t < lastCue.start - 300 || t > lastCue.end + 650)) {
+          lastRenderedCueId = null;
+          lastCue = null;
+          renderCue();
         }
       }
-    }, 350);
+    }, 100);
   }
 
   function grabTextTracks() {

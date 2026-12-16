@@ -774,6 +774,17 @@ def run_serve(port=18765, out_dir="ThaiCue-live", token=None,
         "out_dir": str(Path(out_dir).resolve()),
     }
     print(json.dumps(banner, ensure_ascii=False), flush=True)
+    if not demo_asr:
+        def _warm_models():
+            try:
+                app.transcriber._ensure_loaded()
+            except Exception:
+                pass
+            try:
+                app.translator._ensure_local_model()
+            except Exception:
+                pass
+        threading.Thread(target=_warm_models, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

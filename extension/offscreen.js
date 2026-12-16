@@ -114,7 +114,9 @@ async function startAudio(streamId) {
       type: "AUDIO_CHUNK",
       pcmBase64: bufferToBase64(data.pcmBuffer),
       durationMs,
+      trailingSilenceMs: Number(data.trailingSilenceMs) || 0,
       elapsedMs,
+      capturedAtWallMs: Date.now(),
     });
   };
 }

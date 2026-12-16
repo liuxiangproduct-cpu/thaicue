@@ -221,12 +221,16 @@ async function drainChunkQueue() {
   try {
     while (chunkQueue.length > 0 && state.capturing && state.sessionId) {
       const item = chunkQueue.shift();
-      const vstate = await getVideoState(state.tabId, item.elapsedMs);
+      // Prefer the exact video timestamp snapshotted when the chunk finished recording
+      // (avoids 1-3s late drift caused by waiting behind previous ASR/translation calls).
+      const vstate = item.vstate || (await getVideoState(state.tabId, item.elapsedMs));
       if (vstate.paused) {
         continue;
       }
-      const endMs = vstate.currentTimeMs;
-      const startMs = Math.max(0, endMs - item.durationMs);
+      const tailSil = Math.min(Math.max(0, Number(item.trailingSilenceMs) || 0), Math.floor(item.durationMs * 0.4));
+      const speechDur = Math.max(300, item.durationMs - tailSil);
+      const endMs = Math.max(0, vstate.currentTimeMs - tailSil);
+      const startMs = Math.max(0, endMs - speechDur);
       const vkey = vstate.videoKey || state.activeVideoKey || "default";
       const vtitle = vstate.videoTitle || state.activeVideoTitle || state.sessionTitle || "当前视频";
 
@@ -437,12 +441,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg) return;
   if (msg.target === "background" && msg.type === "AUDIO_CHUNK") {
     if (!state.capturing || !state.sessionId) return;
-    // Cap backlog at 3 chunks so live translation stays low-latency on slower machines.
-    if (chunkQueue.length >= 3) {
-      chunkQueue.shift();
-    }
-    chunkQueue.push(msg);
-    drainChunkQueue();
+    // Snapshot video.currentTime IMMEDIATELY at chunk arrival so timestamps stay lip-synced.
+    (async () => {
+      const vstate = await getVideoState(state.tabId, msg.elapsedMs);
+      if (!state.capturing || !state.sessionId) return;
+      msg.vstate = vstate;
+      // Cap backlog at 3 chunks so live translation stays low-latency on slower machines.
+      if (chunkQueue.length >= 3) {
+        chunkQueue.shift();
+      }
+      chunkQueue.push(msg);
+      drainChunkQueue();
+    })();
     return;
   }
   if (msg.target === "background" && msg.type === "VIDEO_CHANGED") {

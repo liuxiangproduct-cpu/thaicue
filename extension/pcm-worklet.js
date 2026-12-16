@@ -8,10 +8,11 @@ class ThaiCuePcmProcessor extends AudioWorkletProcessor {
     this.buffer = [];
     this.hasSpeech = false;
     this.silenceSamples = 0;
-    this.minSpeechSamples = 16000 * 1.2;   // 1.2s minimum chunk before silence cut
-    this.maxChunkSamples = 16000 * 4.5;    // 4.5s max chunk for low latency
-    this.silenceCutSamples = 16000 * 0.55; // 550ms pause triggers flush
+    this.minSpeechSamples = 16000 * 0.9;   // 0.9s minimum chunk before pause cut
+    this.maxChunkSamples = 16000 * 2.4;    // 2.4s max chunk for snappy low-latency subtitles
+    this.silenceCutSamples = 16000 * 0.28; // 280ms breath pause triggers immediate flush
     this.rmsThreshold = 0.008;
+    this.noiseFloor = 0.004;
   }
 
   _flush() {
@@ -21,7 +22,11 @@ class ThaiCuePcmProcessor extends AudioWorkletProcessor {
       const s = Math.max(-1, Math.min(1, this.buffer[i]));
       pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
-    this.port.postMessage({ type: "PCM_CHUNK", pcmBuffer: pcm.buffer }, [pcm.buffer]);
+    const trailingSilenceMs = Math.round((this.silenceSamples / this.targetRate) * 1000);
+    this.port.postMessage(
+      { type: "PCM_CHUNK", pcmBuffer: pcm.buffer, trailingSilenceMs },
+      [pcm.buffer]
+    );
     this.buffer = [];
     this.hasSpeech = false;
     this.silenceSamples = 0;
@@ -49,7 +54,14 @@ class ThaiCuePcmProcessor extends AudioWorkletProcessor {
     this.readPos -= ch0.length;
 
     const rms = outCount > 0 ? Math.sqrt(sumSq / outCount) : 0;
-    if (rms >= this.rmsThreshold) {
+    // Track adaptive background music floor so brief vocal pauses still flush on TikTok.
+    if (rms < this.noiseFloor) {
+      this.noiseFloor = this.noiseFloor * 0.92 + rms * 0.08;
+    } else {
+      this.noiseFloor = Math.min(0.035, this.noiseFloor * 0.995 + rms * 0.005);
+    }
+    const activeThreshold = Math.max(this.rmsThreshold, this.noiseFloor * 1.65);
+    if (rms >= activeThreshold) {
       this.hasSpeech = true;
       this.silenceSamples = 0;
     } else if (this.hasSpeech) {
