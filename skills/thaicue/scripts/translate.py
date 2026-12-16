@@ -103,6 +103,76 @@ def detect_local_translator_kind(model_dir):
     return "causal"
 
 
+BUILTIN_ECOMMERCE_TERMS = (
+    ("กันแดด", "防晒霜"),
+    ("มอยส์เจอร์ไรเซอร์", "保湿霜"),
+    ("เซรั่ม", "精华液"),
+    ("คอนซีลเลอร์", "遮瑕膏"),
+    ("รองพื้น", "粉底液"),
+    ("คุชชั่น", "气垫"),
+    ("แป้งพัฟ", "粉饼"),
+    ("ลิปสติก", "口红"),
+    ("ลิปกลอส", "唇釉"),
+    ("บลัชออน", "腮红"),
+    ("มาสคาร่า", "睫毛膏"),
+    ("คลีนซิ่ง", "卸妆水"),
+    ("โฟมล้างหน้า", "洗面奶"),
+    ("คุมมัน", "控油"),
+    ("กันน้ำ", "防水"),
+    ("กันเหงื่อ", "防汗"),
+    ("ผิวแพ้ง่าย", "敏感肌"),
+    ("ผิวมัน", "油皮"),
+    ("ผิวแห้ง", "干皮"),
+    ("ผิวผสม", "混合肌"),
+    ("รูขุมขน", "毛孔"),
+    ("ส่งฟรี", "包邮"),
+    ("เก็บเงินปลายทาง", "货到付款"),
+    ("ซื้อ 1 แถม 1", "买一送一"),
+    ("ซื้อ1แถม1", "买一送一"),
+    ("โปรโมชั่น", "优惠活动"),
+    ("ปักตะกร้า", "挂小黄车"),
+    ("ตะกร้า", "小黄车"),
+    ("ไลฟ์สด", "直播间"),
+    ("คูปอง", "优惠券"),
+    ("จำนวนจำกัด", "限量"),
+    ("เฉพาะวันนี้", "仅限今天"),
+    ("สีเบอร์", "色号"),
+    ("ของแท้", "正品"),
+)
+
+
+def build_hymt_prompt(source_text, context_lines=None, terms=None):
+    """Build official HY-MT1.5 ZH<=>XX prompt with optional context and matched terminology."""
+    src = clean(source_text or "")
+    src_low = src.lower()
+    matched = []
+    seen = set()
+    for entry in (terms or []):
+        s = clean(entry.get("原词", ""))
+        t = clean(entry.get("中文译名", ""))
+        if s and t and s.lower() in src_low and s not in seen:
+            seen.add(s)
+            matched.append((s, t))
+    for s, t in BUILTIN_ECOMMERCE_TERMS:
+        if s.lower() in src_low and s not in seen:
+            seen.add(s)
+            matched.append((s, t))
+    term_block = ""
+    if matched:
+        term_lines = "\n".join(f"{s} 翻译成 {t}" for s, t in matched[:10])
+        term_block = f"参考下面的翻译：\n{term_lines}\n\n"
+    ctx = [clean(c) for c in (context_lines or []) if clean(c)][-3:]
+    if ctx:
+        ctx_text = "\n".join(ctx)
+        return (
+            f"{term_block}{ctx_text}\n"
+            f"参考上面的信息，把下面的文本翻译成中文，注意不需要翻译上文，也不要额外解释：\n{src}"
+        )
+    return (
+        f"{term_block}将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n{src}"
+    )
+
+
 class LocalTransformersTranslator:
     """Offline in-process Thai->Simplified Chinese translator using local PyTorch + transformers.
     No Ollama or external server required."""
@@ -110,11 +180,20 @@ class LocalTransformersTranslator:
     def __init__(self, model_dir):
         self.model_dir = Path(model_dir).resolve()
         self.kind = detect_local_translator_kind(self.model_dir)
+        self.is_hymt = self._detect_hymt()
         self._loaded = False
         self._tokenizer = None
         self._model = None
         self._device = None
         self._dtype = None
+
+    def _detect_hymt(self):
+        try:
+            cfg = json.loads((self.model_dir / "config.json").read_text(encoding="utf-8-sig"))
+            mtype = str(cfg.get("model_type") or "").lower()
+        except (ValueError, OSError):
+            mtype = ""
+        return "hunyuan" in mtype or "hy-mt" in self.model_dir.name.lower()
 
     def _ensure_loaded(self):
         if self._loaded:
@@ -138,7 +217,7 @@ class LocalTransformersTranslator:
         self._dtype = dtype
         self._loaded = True
 
-    def translate_texts(self, texts, terms=None):
+    def translate_texts(self, texts, terms=None, context_lines=None):
         if not texts:
             return []
         self._ensure_loaded()
@@ -161,34 +240,59 @@ class LocalTransformersTranslator:
             return out
 
         glossary_note = ""
-        if terms:
+        if terms and not self.is_hymt:
             pairs = [f"{clean(e.get('原词', ''))}=>{clean(e.get('中文译名', ''))}"
                      for e in terms if clean(e.get("原词", "")) and clean(e.get("中文译名", ""))]
             if pairs:
                 glossary_note = " 术语参考：" + "；".join(pairs[:20])
         out = []
+        rolling_ctx = [clean(c) for c in (context_lines or []) if clean(c)][-3:]
+        pad_id = (
+            self._tokenizer.pad_token_id
+            if self._tokenizer.pad_token_id is not None
+            else self._tokenizer.eos_token_id
+        )
         with torch.inference_mode():
             for text in texts:
-                prompt = (
-                    "将以下泰语电商口播翻译为自然准确的简体中文，严格保留数字、价格、色号、买赠和限时信息，只输出译文："
-                    + glossary_note + "\n" + text
-                )
-                if hasattr(self._tokenizer, "apply_chat_template"):
-                    rendered = self._tokenizer.apply_chat_template(
-                        [{"role": "user", "content": prompt}],
-                        tokenize=False, add_generation_prompt=True,
-                    )
+                if self.is_hymt:
+                    prompt = build_hymt_prompt(text, context_lines=rolling_ctx, terms=terms)
+                    if hasattr(self._tokenizer, "apply_chat_template"):
+                        rendered = self._tokenizer.apply_chat_template(
+                            [{"role": "user", "content": prompt}],
+                            tokenize=False, add_generation_prompt=False,
+                        )
+                    else:
+                        rendered = prompt + "\n"
                 else:
-                    rendered = prompt + "\n中文："
+                    ctx_prefix = ("前文参考：" + " ".join(rolling_ctx) + "\n") if rolling_ctx else ""
+                    prompt = (
+                        ctx_prefix
+                        + "将以下泰语电商口播翻译为自然准确的简体中文，严格保留数字、价格、色号、买赠和限时信息，只输出译文："
+                        + glossary_note + "\n" + text
+                    )
+                    if hasattr(self._tokenizer, "apply_chat_template"):
+                        rendered = self._tokenizer.apply_chat_template(
+                            [{"role": "user", "content": prompt}],
+                            tokenize=False, add_generation_prompt=True,
+                        )
+                    else:
+                        rendered = prompt + "\n中文："
                 inputs = self._tokenizer(rendered, return_tensors="pt", return_token_type_ids=False)
                 inputs.pop("token_type_ids", None)
                 inputs = inputs.to(self._device)
-                gen = self._model.generate(
-                    **inputs, max_new_tokens=192, do_sample=False,
-                    pad_token_id=self._tokenizer.eos_token_id,
-                )
+                gen_kwargs = {
+                    "max_new_tokens": 192,
+                    "do_sample": False,
+                    "pad_token_id": pad_id,
+                }
+                if self.is_hymt:
+                    gen_kwargs["repetition_penalty"] = 1.05
+                gen = self._model.generate(**inputs, **gen_kwargs)
                 new_tokens = gen[0][inputs["input_ids"].shape[1]:]
-                out.append(clean(self._tokenizer.decode(new_tokens, skip_special_tokens=True)))
+                zh = clean(self._tokenizer.decode(new_tokens, skip_special_tokens=True))
+                out.append(zh)
+                if clean(text):
+                    rolling_ctx = (rolling_ctx + [clean(text)])[-3:]
         return out
 
 

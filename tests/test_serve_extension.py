@@ -330,6 +330,21 @@ class ServeAndExtensionTests(unittest.TestCase):
         got = [(c.get("video_key"), c["start"]) for c in detail["cues"]]
         self.assertEqual(got, [("vidA", 2000), ("vidA", 15000), ("vidB", 5000)])
 
+    def test_hymt_official_prompt_context_and_terms(self):
+        p1 = translate.build_hymt_prompt("สวัสดีค่ะทุกคน")
+        self.assertIn("将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：", p1)
+        self.assertNotIn("参考下面的翻译：", p1)
+
+        p2 = translate.build_hymt_prompt(
+            "ตัวนี้กันแดดคุมมัน กดตะกร้าได้เลย ส่งฟรีค่ะ",
+            context_lines=["สวัสดีค่ะทุกคน", "วันนี้มารีวิวสกินแคร์ตัวใหม่"],
+        )
+        self.assertIn("กันแดด 翻译成 防晒霜", p2)
+        self.assertIn("คุมมัน 翻译成 控油", p2)
+        self.assertIn("ตะกร้า 翻译成 小黄车", p2)
+        self.assertIn("参考上面的信息，把下面的文本翻译成中文，注意不需要翻译上文，也不要额外解释：", p2)
+        self.assertIn("วันนี้มารีวิวสกินแคร์ตัวใหม่", p2)
+
 
 if __name__ == "__main__":
     unittest.main()

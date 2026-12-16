@@ -418,7 +418,7 @@ class LiveTranslator:
                 "hint": "本机未配翻译模型：扩展将尝试 Chrome 内置本地翻译兜底；或运行 bootstrap --with-local-translator nllb-600m --confirm-setup 免 Ollama 安装本机翻译模型。",
                 "allow_network": self.allow_network}
 
-    def translate_rows(self, rows):
+    def translate_rows(self, rows, context_lines=None):
         if not rows:
             return [], None
         if self.demo_mode:
@@ -445,7 +445,9 @@ class LiveTranslator:
             try:
                 with self._lock:
                     engine = self._resolve_local_model()
-                    zh_list = engine.translate_texts([r["th"] for r in rows])
+                    zh_list = engine.translate_texts(
+                        [r["th"] for r in rows], context_lines=context_lines
+                    )
                 return zh_list, None
             except Exception as err:
                 return [""] * len(rows), f"本机轻量翻译模型调用失败（{type(err).__name__}）"
@@ -523,7 +525,13 @@ class ThaiCueLiveApp:
             rows.append(row)
         if not rows:
             return {"added": [], "facts": session["facts"]}
-        zh_list, warning = self.translator.translate_rows(rows)
+        target_vkey = rows[0].get("video_key") or "default"
+        recent_ctx = [
+            c.get("th", "")
+            for c in session.get("cues", [])
+            if (c.get("video_key") or "default") == target_vkey and c.get("th")
+        ][-3:]
+        zh_list, warning = self.translator.translate_rows(rows, context_lines=recent_ctx)
         for row, zh in zip(rows, zh_list):
             if zh:
                 row["zh"] = zh
