@@ -52,6 +52,25 @@ def _pcm16_rms(raw_bytes):
     return math.sqrt(acc / len(samples)) / 32768.0
 
 
+def _sort_cues_per_video(cue_rows):
+    """Sort cues chronologically within each single video while preserving video watch order."""
+    order = []
+    buckets = {}
+    for row in cue_rows or []:
+        vkey = row.get("video_key") or "default"
+        if vkey not in buckets:
+            buckets[vkey] = []
+            order.append(vkey)
+        buckets[vkey].append(row)
+    result = []
+    for vkey in order:
+        buckets[vkey].sort(
+            key=lambda r: (int(r.get("start", 0)), int(r.get("end", 0)), int(r.get("id", 0)))
+        )
+        result.extend(buckets[vkey])
+    return result
+
+
 def _allowed_origin(origin):
     if not origin:
         return False
@@ -156,11 +175,11 @@ class LiveSessionStore:
             ).fetchone()
             if not meta:
                 return None
-            cue_rows = [
+            cue_rows = _sort_cues_per_video([
                 json.loads(body) for (body,) in db.execute(
                     "SELECT body FROM cues WHERE session_id=? ORDER BY seq", (sid,)
                 ).fetchall()
-            ]
+            ])
         doc = {"rows": cue_rows, "summary": "", "warnings": [], "extras": [],
                "mode": "audio", "label": "浏览器实时翻译"}
         facts = extract_ecommerce_facts(doc)

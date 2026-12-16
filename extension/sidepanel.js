@@ -144,6 +144,16 @@ function distillZhGroupTitle(rawTitle, cuesList) {
   return `${author}${prefix}${snippet}`;
 }
 
+function compareCuesByTime(a, b) {
+  const sa = Number(a.start) || 0;
+  const sb = Number(b.start) || 0;
+  if (sa !== sb) return sa - sb;
+  const ea = Number(a.end) || 0;
+  const eb = Number(b.end) || 0;
+  if (ea !== eb) return ea - eb;
+  return (Number(a.id) || 0) - (Number(b.id) || 0);
+}
+
 function buildVideoGroups(cuesList) {
   const groups = [];
   const map = new Map();
@@ -163,6 +173,7 @@ function buildVideoGroups(cuesList) {
     g.cues.push(c);
   }
   for (const g of groups) {
+    g.cues.sort(compareCuesByTime);
     g.title = distillZhGroupTitle(g.rawTitle, g.cues);
   }
   return { groups, map };
@@ -326,6 +337,9 @@ function renderTimeline() {
       groups.push(g);
     }
     g.cues.push(c);
+  }
+  for (const g of groups) {
+    g.cues.sort(compareCuesByTime);
   }
 
   const effectiveActiveKey =

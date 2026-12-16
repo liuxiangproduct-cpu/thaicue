@@ -264,7 +264,15 @@ async function drainChunkQueue() {
           const filled = await fillMissingWithBrowserTranslator(state.sessionId, res.added);
           const finalCues = filled.cues;
           const finalFacts = filled.facts || res.facts;
-          cuesByVideo[vkey] = (cuesByVideo[vkey] || []).concat(finalCues);
+          cuesByVideo[vkey] = (cuesByVideo[vkey] || []).concat(finalCues).sort((a, b) => {
+            const sa = Number(a.start) || 0;
+            const sb = Number(b.start) || 0;
+            if (sa !== sb) return sa - sb;
+            const ea = Number(a.end) || 0;
+            const eb = Number(b.end) || 0;
+            if (ea !== eb) return ea - eb;
+            return (Number(a.id) || 0) - (Number(b.id) || 0);
+          });
           const latest = finalCues[finalCues.length - 1];
           if (state.tabId) {
             chrome.tabs.sendMessage(state.tabId, {

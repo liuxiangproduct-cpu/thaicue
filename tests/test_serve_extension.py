@@ -304,6 +304,32 @@ class ServeAndExtensionTests(unittest.TestCase):
         self.assertEqual(len(derived), 32)
         self.assertTrue(all("a" <= ch <= "p" for ch in derived))
 
+    def test_single_video_cues_sorted_by_timestamp(self):
+        code, _, sess = self._req(
+            "/api/sessions", method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"title": "循环播放乱序测试"}).encode("utf-8"),
+        )
+        self.assertEqual(code, 201)
+        sid = sess["id"]
+        # Simulate joining video A mid-way (15s) then looping back to 2s, while video B stays after A
+        code, _, _ = self._req(
+            f"/api/sessions/{sid}/ingest", method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({
+                "items": [
+                    {"start": 15000, "end": 18000, "text": "โปรวันนี้ 199 บาท", "video_key": "vidA"},
+                    {"start": 5000, "end": 7000, "text": "คลิปสอง 299 บาท", "video_key": "vidB"},
+                    {"start": 2000, "end": 4500, "text": "สวัสดีค่ะทุกคน", "video_key": "vidA"},
+                ]
+            }).encode("utf-8"),
+        )
+        self.assertEqual(code, 200)
+        code, _, detail = self._req(f"/api/sessions/{sid}")
+        self.assertEqual(code, 200)
+        got = [(c.get("video_key"), c["start"]) for c in detail["cues"]]
+        self.assertEqual(got, [("vidA", 2000), ("vidA", 15000), ("vidB", 5000)])
+
 
 if __name__ == "__main__":
     unittest.main()
