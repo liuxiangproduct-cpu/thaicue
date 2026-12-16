@@ -47,9 +47,9 @@ macOS / Linux：
 3. 点击 **加载已解压的扩展程序**，选择本仓库的 `extension/` 目录；
 4. 点击浏览器工具栏里的 **ThaiCue Live** 图标，右侧会打开侧边栏。
 
-### 3. 开箱即用（零粘贴 Token）
+### 3. 开箱即用（零粘贴 Token · 自动固定 ID 断线自愈）
 
-1. `thaicue serve` 启动时会自动生成本机专属随机 Token 并同步写入 `extension/config.local.json`（已被 `.gitignore` 忽略，绝不上传）；
-2. 加载完插件后点击浏览器工具栏的 **ThaiCue Live** 图标，侧边栏会**自动读取配置并直接绿灯「已连接」**，无需手动打开设置粘贴 Token；
+1. `bootstrap.py --confirm-setup`（或 `thaicue serve`）会自动生成本机专属随机 Token 并同步写入 `extension/config.local.json`（已被 `.gitignore` 忽略，绝不上传），同时因为 `manifest.json` 内置固定公钥，所有电脑加载后的扩展 ID 均为固定的 `ohmhdikklhgbpjlgkldfkiidhmhnnbgp`，`bootstrap.py` 会自动完成 Chrome/Edge 用户级原生重启通道注册（无需管理员权限、无需手动提供扩展 ID）；
+2. 加载完插件后点击浏览器工具栏的 **ThaiCue Live** 图标，侧边栏会**自动读取配置并直接绿灯「已连接」**，无需手动打开设置粘贴 Token；若本机服务意外关闭，点击顶栏 `↻` 即可一键自动拉起恢复；
 3. 打开任意泰语 TikTok 视频或直播标签页 → 点一下右上角 ThaiCue 图标授权当前页 → 点击 **开始实时翻译当前视频**；
 4. 单视频循环播放不重复翻译、切视频自动折叠、滑回原视频自动展开、电商关键信息随展开视频更新；勾选要导出的视频后点 **【导出字幕.TXT】** 即可带头排关键信息导出。

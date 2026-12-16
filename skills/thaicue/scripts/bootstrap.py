@@ -265,11 +265,20 @@ def run_setup(engine_dir, ffmpeg_dir=None, confirm=False, local_translator=None)
     if not doctor.get("media_prerequisites_present"):
         raise ValueError("环境验证未通过，仍有缺失依赖或模型文件")
     from serve import ensure_local_pairing
+    from native_host import FIXED_EXTENSION_ID, register_native_host
     _, ext_cfg = ensure_local_pairing()
+    native_host_ok = False
+    try:
+        nh_res = register_native_host()
+        native_host_ok = bool(nh_res.get("ok"))
+    except OSError:
+        native_host_ok = False
     return {
         "state": "ready",
         "engine_dir": str(engine),
         "extension_paired": bool(ext_cfg),
+        "extension_id": FIXED_EXTENSION_ID,
+        "native_host_registered": native_host_ok,
         "extension_dir": str(Path(ext_cfg).parent) if ext_cfg else None,
         "doctor": doctor,
     }

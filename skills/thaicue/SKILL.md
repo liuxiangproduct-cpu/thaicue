@@ -22,7 +22,7 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 
 根据用户选择执行：
 - **选 1（仅本地 Skill）**：安装 Skill 后运行 `TC doctor`；若 `media_prerequisites_present` 为假，先跑 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py')` 展示计划（本地 Python 推理依赖 + 约 4.36 GB OpenThai/VISAI 模型及开源许可），获用户确认后执行 `--confirm-setup` 完成验证，无需加载浏览器插件或启动常驻服务。
-- **选 2（仅浏览器插件）** 或 **选 3（两个都要）**：先征得一次性确认（含本地免费翻译模型选型：推荐 `hy-mt-1.8b` 约 3.6 GB，轻配机可选 `nllb-600m` 约 1.2 GB，均免装 Ollama），随后执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py') --with-local-translator hy-mt-1.8b --confirm-setup`；装完后在后台启动 `TC serve`（自动生成本机专属 Token 并写入 `extension/config.local.json`，**用户全程无需手动填端口或粘贴 Token**），最后告诉用户 `extension/` 文件夹路径，让用户在 `chrome://extensions/`（或 `edge://extensions/`）开启开发者模式并点击「加载已解压的扩展程序」确认即可开箱使用（可选：获取其 32 位扩展 ID 后运行 `python -B (Join-Path $skillRoot 'scripts/native_host.py') --register <扩展ID>` 注册断线一键重启通道）。
+- **选 2（仅浏览器插件）** 或 **选 3（两个都要）**：先征得一次性确认（含本地免费翻译模型选型：推荐 `hy-mt-1.8b` 约 3.6 GB，轻配机可选 `nllb-600m` 约 1.2 GB，均免装 Ollama），随后执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py') --with-local-translator hy-mt-1.8b --confirm-setup`；该命令会自动下载验证模型、生成本机专属 Token 写入 `extension/config.local.json`，并自动为插件固定 ID 注册用户级 Chrome/Edge 原生重启通道（**全程无需粘贴 Token，也无需提供扩展 ID**）。装完后在后台启动 `TC serve`，最后告诉用户 `extension/` 文件夹路径，让用户在 `chrome://extensions/`（或 `edge://extensions/`）开启开发者模式并点击「加载已解压的扩展程序」确认即可开箱使用。
 - 验证通过后，若用户已发送视频或需求，**直接接续**执行识别、翻译摘要与交付，无需重复发送。
 
 ## 入口

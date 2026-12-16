@@ -1,5 +1,7 @@
 """Chrome/Edge Native Messaging host for auto-starting/restarting local `thaicue serve`.
 Zero third-party dependencies. Runs strictly locally and binds to 127.0.0.1 only."""
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +14,13 @@ from urllib.request import urlopen
 
 SCRIPTS = Path(__file__).resolve().parent
 HOST_NAME = "com.thaicue.host"
+FIXED_EXTENSION_ID = "ohmhdikklhgbpjlgkldfkiidhmhnnbgp"
+
+
+def extension_id_from_key(b64_key):
+    der = base64.b64decode(b64_key)
+    digest = hashlib.sha256(der).hexdigest()[:32]
+    return "".join(chr(97 + int(ch, 16)) for ch in digest)
 
 
 def _read_runtime_cfg():
@@ -89,11 +98,14 @@ def _write_native_msg(obj):
     sys.stdout.buffer.flush()
 
 
-def register_native_host(extension_ids, host_dir=None):
+def register_native_host(extension_ids=None, host_dir=None):
     """Register Chrome & Edge user-level Native Messaging host manifest (no admin needed)."""
-    ids = [i.strip() for i in extension_ids if i and i.strip()]
-    if not ids:
-        raise ValueError("需要提供至少一个 Chrome/Edge 扩展 ID")
+    raw_ids = [FIXED_EXTENSION_ID] + list(extension_ids or [])
+    ids = []
+    for item in raw_ids:
+        val = (item or "").strip()
+        if val and val not in ids:
+            ids.append(val)
     base = Path(host_dir).resolve() if host_dir else (Path.home() / ".thaicue-native-host")
     base.mkdir(parents=True, exist_ok=True)
     cfg = _read_runtime_cfg()
@@ -140,11 +152,20 @@ def register_native_host(extension_ids, host_dir=None):
             dst = folder / f"{HOST_NAME}.json"
             dst.write_text(manifest_path.read_text(encoding="utf-8"), encoding="utf-8")
             registered.append(str(dst))
-    return {"ok": True, "manifest": str(manifest_path), "registered": registered}
+    else:
+        for folder in (
+            Path.home() / ".config/google-chrome/NativeMessagingHosts",
+            Path.home() / ".config/chromium/NativeMessagingHosts",
+        ):
+            folder.mkdir(parents=True, exist_ok=True)
+            dst = folder / f"{HOST_NAME}.json"
+            dst.write_text(manifest_path.read_text(encoding="utf-8"), encoding="utf-8")
+            registered.append(str(dst))
+    return {"ok": True, "extension_ids": ids, "manifest": str(manifest_path), "registered": registered}
 
 
 def main():
-    if len(sys.argv) >= 3 and sys.argv[1] == "--register":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--register":
         res = register_native_host(sys.argv[2:])
         print(json.dumps(res, ensure_ascii=False))
         return 0

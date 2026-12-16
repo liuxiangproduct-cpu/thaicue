@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn9yv5+BX+LHC182dzXxpi7USE+LmyXT9N65GUmJLB85BXiOR1b6Wk5O5DdAbUILqdeRgy1dzf5+7JuyugxsozWh2vuQ2qcQhIoXyTbet3ta3ihHxBnZN9ISHu3Pp75jVdCS2ZRKZ46NE0vmMV9ukweZFueaLokdNCHTBzRDvYiHIVfPP/4EB3xK6EB93X2OJp3TaDmJgH44TjSfiobeg8QNqmgdzhAqq9IlVUfQgi1N8QyNdf61Qgpm4WA189GLpPnck47GldCOt4pI/R6dkAcoDGb+DC8RLzfQEMIcgRKaRFA5x1qtBsMhHtv4JzRhrKJB3VWW6Qy9p86kylcPnaQIDAQAB",
   "name": "ThaiCue Live · 泰语视频实时翻译与字幕回顾",
   "version": "0.1.0",
   "description": "连接本机 ThaiCue 服务，为浏览器中的泰语直播与点播视频提供低延迟泰中双语字幕浮层、时间轴回顾、点击跳转与电商价格/买赠提取。",

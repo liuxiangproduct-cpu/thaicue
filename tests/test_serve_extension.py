@@ -16,6 +16,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import bootstrap  # noqa: E402
+import native_host  # noqa: E402
 import serve  # noqa: E402
 import translate  # noqa: E402
 from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
@@ -278,15 +279,30 @@ class ServeAndExtensionTests(unittest.TestCase):
 
     def test_zero_paste_local_pairing_writes_extension_config(self):
         with tempfile.TemporaryDirectory() as td:
+            fake_scripts = Path(td) / "scripts"
+            fake_scripts.mkdir()
             ext_dir = Path(td) / "ext"
             ext_dir.mkdir()
-            tok, cfg_path = serve.ensure_local_pairing(
-                port=18765, token="pair-demo-token-123", extension_dir=ext_dir
-            )
+            orig_scripts_dir = serve._scripts_dir
+            serve._scripts_dir = lambda: fake_scripts
+            try:
+                tok, cfg_path = serve.ensure_local_pairing(
+                    port=18765, token="pair-demo-token-123", extension_dir=ext_dir
+                )
+            finally:
+                serve._scripts_dir = orig_scripts_dir
             self.assertEqual(tok, "pair-demo-token-123")
             self.assertIsNotNone(cfg_path)
             saved = json.loads((ext_dir / "config.local.json").read_text(encoding="utf-8"))
             self.assertEqual(saved, {"port": 18765, "token": "pair-demo-token-123"})
+
+    def test_fixed_extension_key_matches_native_host_id(self):
+        manifest = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("key", manifest)
+        derived = native_host.extension_id_from_key(manifest["key"])
+        self.assertEqual(derived, native_host.FIXED_EXTENSION_ID)
+        self.assertEqual(len(derived), 32)
+        self.assertTrue(all("a" <= ch <= "p" for ch in derived))
 
 
 if __name__ == "__main__":
