@@ -43,11 +43,17 @@ python $tc finish results/tc-xxxxxxxxxx --revision 1 --zh translation.zh.srt --s
 
 只识别常见泰铢整数表达（支持个位至万位 `หมื่น`/`พัน`/`ร้อย`/`สิบ`）、显式数字及部分优惠、买赠（`แถม`）、限时限量和否定关键词。数字顺序改变、漏掉领券、买赠或包邮条件等情况可能触发待核。规则可能误报或漏报，不能保证语义相同。若核对译文时发现问题，请用 `apply 任务目录 --cue 002 --revision 2 --edit fix.json` 提供 UTF-8 JSON 修订。键名 th、zh 分别填写原文和译文，可另加 summary 填入重新核对的一句话摘要。真实音轨模式下修改 `th` 会自动触发 VISAI 单句强制重对齐（超出邻句边界或未全对齐时保守保留原时间并标待核）。每次改动先用 status 查询修订号。
 
-## 安装 Skill 与分享复用
+## 一句话让 AI 安装（支持按需只装部分）
 
-把 `tools/build_skill_zip.py` 生成的 `thaicue-skill.zip` 发给他人后，对方只需在智能体对话中解压并说：**「帮我安装 ThaiCue Skill」**。安装仅写入个人技能目录，先校验十一个文件和运行环境，遇到同名目录停止（加 `--upgrade` 可平滑升级并保留本机配置）。安装过程不会联网、下载权重或改动系统 PATH。支持 Windows、macOS（含 Apple Silicon MPS 加速）与 Linux；macOS 可通过 `brew install uv ffmpeg yt-dlp tesseract tesseract-lang` 一行装齐前置工具，启动脚本为 `scripts/tc.sh`。
+把本仓库链接或 `thaicue-skill.zip` 发给他人后，对方只需对自己的 AI 智能体（Codex / Claude Code / Antigravity 等）说：**「帮我安装 ThaiCue」**。AI 会先给出 3 个选项及对应场景，由用户按需选装：
 
-首次发送视频并说 **「帮我识别这个视频，生成泰中双语字幕、中文摘要和术语校对表」** 时，智能体会先跑 `doctor` 检查环境；若尚未配置推理依赖或模型，会自动调用内置 `scripts/bootstrap.py` 列出计划并征得一次确认，同意后执行 `--confirm-setup` 一键完成环境搭建、4.36 GB 模型下载与 SHA-256 校验并无缝继续识别交付。之后每次发视频或链接均可一句话直接出结果。
+1. **仅安装本地 Skill**：适合拿到本地泰语视频、直播切片、外挂字幕或视频链接后，发给 AI 集中识别、批量处理、导出双语字幕 / 中文摘要 / 术语校对表 / 选品卡或回写视频。
+2. **仅安装浏览器实时翻译插件（Chrome / Edge）**：适合刷 TikTok / YouTube / Shopee 泰语短视频和直播时，在视频上方实时看泰中双语浮层、单视频循环不重翻、切视频自动折叠、滑回自动展开、电商关键信息随视频更新，勾选后一键【导出字幕.TXT】（免填 Token、点开即用，顶栏 `↻` 支持断线自愈重启）。
+3. **两个都要（完整体验）**：共用同一套本地免费模型（OpenThai 泰语语音 + `HY-MT1.5-1.8B` / `nllb-600m` 轻量翻译，免装 Ollama、零 API 费用），只下载一份不重复占空间。
+
+安装仅写入个人技能目录，先校验包内文件和运行环境，遇到同名目录停止（加 `--upgrade` 可平滑升级并保留本机配置）。支持 Windows（CUDA / CPU）、macOS（Apple Silicon MPS + `scripts/tc.sh`）与 Linux；macOS 可通过 `brew install uv ffmpeg yt-dlp tesseract tesseract-lang` 一行装齐前置工具。
+
+首次使用时智能体会先展示初始化计划并征得一次确认，同意后自动完成隔离环境搭建、模型下载校验与免 Token 配对；若选装了浏览器插件，最后仅需用户在 `chrome://extensions/`（或 `edge://extensions/`）确认加载 `extension/` 目录即可开箱使用。
 
 ```powershell
 python -B skills/thaicue/scripts/install.py --host codex --dry-run
