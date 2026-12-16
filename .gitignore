@@ -10,3 +10,5 @@ dist/
 *.spec
 .env
 runtime.local.json
+extension/config.local.json
+ThaiCue-live/

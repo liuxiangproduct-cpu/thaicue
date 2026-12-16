@@ -13,6 +13,7 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 - 若 `media_prerequisites_present` 为假，立即执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py')`（不联网，仅获取初始化计划），用 2–3 句话告知用户待安装项（本地 Python 推理依赖 + 约 4.36 GB 的 OpenThai 2.1 / VISAI 模型及对应开源许可）并征得一次性确认。
 - 用户同意后，执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py') --confirm-setup` 一键完成虚拟环境创建、依赖安装、19 份模型下载与 SHA-256 校验、写入 `runtime.local.json` 并通过 `doctor --verify`。
 - 验证通过后**直接接续**执行视频识别、翻译摘要与交付，无需用户再次发送视频；之后每次使用 `doctor` 已就绪，直接出结果。
+- **浏览器实时翻译插件一键装配**：当用户要求安装「浏览器实时翻译插件 / TikTok 实时翻译」或「本地免费翻译」时，在用户一次性确认下载后执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py') --with-local-translator hy-mt-1.8b --confirm-setup`（轻配机可选 `nllb-600m`），装完后直接启动本机服务 `TC serve`（自动生成仅本机有效的随机 Token 并写入 `extension/config.local.json`，**用户无需手动填端口或粘贴 Token**），最后只需提示用户在 Chrome / Edge 的 `chrome://extensions/` 开启开发者模式并「加载已解压的扩展程序」选中仓库的 `extension/` 目录确认即可开箱使用。
 
 ## 入口
 

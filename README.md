@@ -159,6 +159,22 @@ $tc = Join-Path $HOME '.codex/skills/thaicue/scripts/tc.ps1'
 - [VISAI](https://huggingface.co/VISAI-AI/visai-openspeech-offline-flash-preview/tree/3305a4c99d3a6d33aa0a28a1faa88b3fd78959f5) 需完整编码器、ctc_lp、spec.json、mel_stats.json、tokenizer.model。模型采用 CC BY-SA 4.0。还需要本机 Python 可导入[固定版本 speech_server](https://github.com/visai-ai/visai-openspeech-inference-server/tree/0e972c61dd02bb498faddd049de19e304f999ffe)、torch、transformers、numpy、onnxruntime 和 sentencepiece。预览包未包括这些依赖。
 - 本机推理在每次转写前检查 19 份文件的 SHA-256，全程无需常驻服务器，并支持按分段写入 SQLite 断点；长视频中断后可用 `status 任务目录` 查看进度，并用 `resume 任务目录` 从未完成分段续跑。离线硬字幕 OCR 为可选能力，依赖本机 FFmpeg 与含 `tha` 语言包的 Tesseract，通过 `--ocr` 显式开启。自动翻译支持本机回环 OpenAI 兼容服务或显式 `--allow-network` 的远程 HTTPS 接口。语音切分支持自适应噪声底噪估计，字幕融合支持多锚点分段局部漂移插值。只运行 `doctor` 不能判断听写、OCR 或翻译质量。尚无云端复核或播放器控制。请勿把预览版用于无人复核的正式交付。
 
+## 浏览器插件（实时翻译与字幕回顾）
+
+仓库内的 [`extension/`](./extension/) 目录提供了 Chrome / Edge（Manifest V3）浏览器插件，配合本机 `thaicue serve` 服务即可在观看网页泰语直播或点播视频时实现：
+
+- **视频双语字幕浮层**：实时捕获当前标签页音频（16kHz PCM + 轻量 VAD 切块，原声正常播放不静音），在视频上方叠加可拖动、兼容全屏的泰中双语字幕；
+- **侧边栏实时回顾与点击跳转**：完整沉淀泰中双语时间轴，支持搜索、按「价格/促销/待核」筛选，**点击任意一句直接跳转视频对应秒数回看**；
+- **电商关键信息速览 & 一键导出**：实时汇总泰铢价格与买赠/限时促销标签，支持导出 `bilingual.srt`、`review.zh.md`、`product-card.json`；
+- **安全边界**：服务端仅监听 `127.0.0.1`，强制 Bearer Token 鉴权，CORS 仅放行浏览器扩展来源。
+
+```powershell
+# 启动本机实时服务（体验联调可加 --demo-asr；使用远程翻译 API 需显式加 --allow-network）
+& .\skills\thaicue\scripts\tc.ps1 serve --demo-asr
+```
+
+随后在 `chrome://extensions/` 或 `edge://extensions/` 开启开发者模式并「加载已解压的扩展程序」选择 `extension/` 目录即可使用，详见 [`extension/README.md`](./extension/README.md)。
+
 ## 测试
 
 `python -m unittest discover -s tests -v`。容器测试需要 FFmpeg、FFprobe 和 NumPy。测试使用合成音轨和虚构字幕，不读个人视频或下载模型。

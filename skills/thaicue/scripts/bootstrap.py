@@ -20,6 +20,26 @@ REVISIONS = {
     OPEN: ("iapp/OpenThai2.1-ASR-Offline-20261212", "dc71e78f9f5b7e216bae785a13dab3f11266dda7"),
     VIS: ("VISAI-AI/visai-openspeech-offline-flash-preview", "3305a4c99d3a6d33aa0a28a1faa88b3fd78959f5"),
 }
+LOCAL_TRANSLATOR_PRESETS = {
+    "nllb-600m": {
+        "repo": "facebook/nllb-200-distilled-600M",
+        "size_gb": 1.2,
+        "license": "CC BY-NC 4.0",
+        "note": "极速专用翻译模型，CPU/GPU 均可在 0.3 秒内出句",
+    },
+    "hy-mt-1.8b": {
+        "repo": "tencent/HY-MT1.5-1.8B",
+        "size_gb": 3.6,
+        "license": "Tencent Hunyuan Community License",
+        "note": "轻量专用翻译小模型，泰语电商口语与术语表现均衡",
+    },
+    "qwen2.5-3b": {
+        "repo": "Qwen/Qwen2.5-3B-Instruct",
+        "size_gb": 6.1,
+        "license": "Qwen Research / Apache-2.0",
+        "note": "中文口语极其自然，适合 12GB+ 显存或大内存 Mac",
+    },
+}
 VISAI_REV = "0e972c61dd02bb498faddd049de19e304f999ffe"
 VISAI_ZIP_SHA = "ef1a0d85483b96957729f7b6ccd06df6af6f3bef81ab795ad9186a85b0d35532"
 PINNED_DEPS = [
@@ -105,8 +125,10 @@ def _write_runtime_config(updates):
     cfg.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def plan_setup(engine_dir, ffmpeg_dir=None):
+def plan_setup(engine_dir, ffmpeg_dir=None, local_translator=None):
     engine = _safe_dir(engine_dir)
+    if local_translator is not None and local_translator not in LOCAL_TRANSLATOR_PRESETS:
+        raise ValueError("不支持的本地翻译预设，可选：" + ", ".join(LOCAL_TRANSLATOR_PRESETS))
     models_dir = engine / "models"
     missing_models = []
     for component, files in CHECKS.items():
@@ -124,24 +146,57 @@ def plan_setup(engine_dir, ffmpeg_dir=None):
         missing_sys.append("curl")
     if not has_ffmpeg:
         missing_sys.append("ffmpeg/ffprobe")
+    est_gb = 4.36 if missing_models else 0.0
+    licenses = {
+        "openthai": "OpenThai Community License 1.1",
+        "visai": "CC BY-SA 4.0",
+    }
+    translator_plan = None
+    if local_translator:
+        meta = LOCAL_TRANSLATOR_PRESETS[local_translator]
+        tdir = models_dir / "translator" / local_translator
+        exists = tdir.is_dir() and (tdir / "config.json").is_file()
+        if not exists:
+            est_gb = round(est_gb + meta["size_gb"], 2)
+        licenses["local_translator"] = meta["license"]
+        translator_plan = {
+            "preset": local_translator,
+            "repo": meta["repo"],
+            "dir": str(tdir),
+            "installed": exists,
+            "size_gb": meta["size_gb"],
+            "note": meta["note"],
+        }
     return {
         "state": "plan",
         "engine_dir": str(engine),
         "venv_exists": _venv_python(engine).is_file(),
         "missing_model_count": len(missing_models),
         "total_model_count": sum(len(v) for v in CHECKS.values()),
-        "estimated_download_gb": 4.36 if missing_models else 0.0,
+        "estimated_download_gb": est_gb,
         "missing_system_tools": missing_sys,
-        "licenses": {
-            "openthai": "OpenThai Community License 1.1",
-            "visai": "CC BY-SA 4.0",
-        },
+        "local_translator": translator_plan,
+        "licenses": licenses,
         "needs_confirmation": True,
     }
 
 
-def run_setup(engine_dir, ffmpeg_dir=None, confirm=False):
-    plan = plan_setup(engine_dir, ffmpeg_dir=ffmpeg_dir)
+def _download_local_translator(py, preset, dest_dir):
+    meta = LOCAL_TRANSLATOR_PRESETS[preset]
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if (dest_dir / "config.json").is_file():
+        return
+    code = (
+        "import sys; from huggingface_hub import snapshot_download; "
+        "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])"
+    )
+    subprocess.run([str(py), "-B", "-c", code, meta["repo"], str(dest_dir)], check=True)
+    if not (dest_dir / "config.json").is_file():
+        raise ValueError("本地翻译模型下载不完整，缺少 config.json")
+
+
+def run_setup(engine_dir, ffmpeg_dir=None, confirm=False, local_translator=None):
+    plan = plan_setup(engine_dir, ffmpeg_dir=ffmpeg_dir, local_translator=local_translator)
     if not confirm:
         return plan
     if plan["missing_system_tools"]:
@@ -166,7 +221,20 @@ def run_setup(engine_dir, ffmpeg_dir=None, confirm=False):
                 if ".." in Path(member).parts or Path(member).is_absolute():
                     raise ValueError("压缩包包含非法路径")
             zf.extractall(vendor_dir)
-    subprocess.run([uv, "pip", "install", "--python", str(py), *PINNED_DEPS, str(visai_src)], check=True)
+    has_nvidia = (os.name == "nt" or sys.platform.startswith("linux")) and bool(shutil.which("nvidia-smi"))
+    if has_nvidia:
+        try:
+            subprocess.run([
+                uv, "pip", "install", "--python", str(py),
+                "--index-url", "https://download.pytorch.org/whl/cu128",
+                "torch==2.9.1+cu128",
+            ], check=True)
+            other_deps = [d for d in PINNED_DEPS if not d.startswith("torch==")]
+            subprocess.run([uv, "pip", "install", "--python", str(py), *other_deps, str(visai_src)], check=True)
+        except subprocess.SubprocessError:
+            subprocess.run([uv, "pip", "install", "--python", str(py), *PINNED_DEPS, str(visai_src)], check=True)
+    else:
+        subprocess.run([uv, "pip", "install", "--python", str(py), *PINNED_DEPS, str(visai_src)], check=True)
     models_dir = engine / "models"
     for component, files in CHECKS.items():
         repo, rev = REVISIONS[component]
@@ -174,6 +242,10 @@ def run_setup(engine_dir, ffmpeg_dir=None, confirm=False):
             url = f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true"
             _download_verified(url, models_dir / component / name, sha)
     updates = {"python": str(py), "models": str(models_dir)}
+    if local_translator:
+        tdir = models_dir / "translator" / local_translator
+        _download_local_translator(py, local_translator, tdir)
+        updates["local_translator_dir"] = str(tdir)
     if ffmpeg_dir is not None:
         froot = Path(ffmpeg_dir).resolve(strict=True)
         suffix = ".exe" if os.name == "nt" else ""
@@ -192,18 +264,29 @@ def run_setup(engine_dir, ffmpeg_dir=None, confirm=False):
     doctor = json.loads(check.stdout)
     if not doctor.get("media_prerequisites_present"):
         raise ValueError("环境验证未通过，仍有缺失依赖或模型文件")
-    return {"state": "ready", "engine_dir": str(engine), "doctor": doctor}
+    from serve import ensure_local_pairing
+    _, ext_cfg = ensure_local_pairing()
+    return {
+        "state": "ready",
+        "engine_dir": str(engine),
+        "extension_paired": bool(ext_cfg),
+        "extension_dir": str(Path(ext_cfg).parent) if ext_cfg else None,
+        "doctor": doctor,
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description="ThaiCue 首次使用一键环境初始化（默认仅输出计划，加 --confirm-setup 才联网安装）")
     parser.add_argument("--engine-dir", type=Path, default=Path.home() / ".thaicue-engine")
     parser.add_argument("--ffmpeg-dir", type=Path)
+    parser.add_argument("--with-local-translator", choices=tuple(LOCAL_TRANSLATOR_PRESETS.keys()),
+                        help="可选：一并下载免 Ollama 的本机轻量泰中翻译模型并自动绑定")
     parser.add_argument("--confirm-setup", action="store_true",
-                        help="确认已阅读模型许可并同意联网安装依赖与下载约 4.36 GB 模型")
+                        help="确认已阅读模型许可并同意联网安装依赖与下载模型")
     args = parser.parse_args()
     try:
-        result = run_setup(args.engine_dir, ffmpeg_dir=args.ffmpeg_dir, confirm=args.confirm_setup)
+        result = run_setup(args.engine_dir, ffmpeg_dir=args.ffmpeg_dir,
+                           confirm=args.confirm_setup, local_translator=args.with_local_translator)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print(json.dumps({"state": "blocked", "error": str(exc)}, ensure_ascii=False))
         return 2

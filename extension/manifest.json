@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "ThaiCue Live · 泰语视频实时翻译与字幕回顾",
+  "version": "0.1.0",
+  "description": "连接本机 ThaiCue 服务，为浏览器中的泰语直播与点播视频提供低延迟泰中双语字幕浮层、时间轴回顾、点击跳转与电商价格/买赠提取。",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "sidePanel",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://*.tiktok.com/*",
+    "https://*.youtube.com/*",
+    "https://*.shopee.co.th/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "打开 ThaiCue 实时翻译与字幕回顾",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

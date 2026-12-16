@@ -542,6 +542,12 @@ def run(args):
                     translation_backend=t_backend,
                     hard_subtitle_ocr=bool(backend),
                     ocr_backend=backend, url_fetch=bool(ytdlp_tool()), cloud=False)
+    if args.command == "serve":
+        from serve import run_serve
+        return run_serve(
+            port=args.port, out_dir=args.out, token=args.token,
+            allow_network=args.allow_network, demo_asr=args.demo_asr,
+        )
     if args.command == "batch":
         return run_batch(args)
     if args.command == "inspect":
@@ -734,6 +740,12 @@ def parser():
             choice = s.add_mutually_exclusive_group(required=True)
             choice.add_argument("--keep",action="store_true")
             choice.add_argument("--edit")
+    serve_p = cmd.add_parser("serve")
+    serve_p.add_argument("--port", type=int, default=18765)
+    serve_p.add_argument("--out", default="ThaiCue-live")
+    serve_p.add_argument("--token")
+    serve_p.add_argument("--allow-network", action="store_true")
+    serve_p.add_argument("--demo-asr", action="store_true")
     return p
 
 

@@ -74,15 +74,135 @@ def classify_endpoint(raw_url):
     return "remote", url
 
 
+def local_translator_dir():
+    """Return validated local HuggingFace translator model directory if configured."""
+    raw = (os.environ.get("THAICUE_LOCAL_TRANSLATOR") or _local_text_setting("local_translator_dir") or "").strip()
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    if not p.is_absolute() or ".." in p.parts or p.drive.startswith("\\\\"):
+        return None
+    if any(q.is_symlink() or getattr(q, "is_junction", lambda: False)() for q in (p, *p.parents)):
+        return None
+    if p.is_dir() and (p / "config.json").is_file():
+        return p
+    return None
+
+
+def detect_local_translator_kind(model_dir):
+    """Classify a local transformers model directory as 'seq2seq' (e.g. NLLB) or 'causal' (e.g. Qwen/HY-MT)."""
+    cfg_path = Path(model_dir) / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError):
+        raise Problem("本地翻译模型缺少合法的 config.json") from None
+    mtype = str(cfg.get("model_type") or "").lower()
+    archs = " ".join(str(a) for a in (cfg.get("architectures") or [])).lower()
+    if mtype in ("m2m_100", "mbart", "mt5", "t5", "marian", "seamless_m4t", "seamless_m4t_v2") or "seq2seq" in archs or "conditionalgeneration" in archs:
+        return "seq2seq"
+    return "causal"
+
+
+class LocalTransformersTranslator:
+    """Offline in-process Thai->Simplified Chinese translator using local PyTorch + transformers.
+    No Ollama or external server required."""
+
+    def __init__(self, model_dir):
+        self.model_dir = Path(model_dir).resolve()
+        self.kind = detect_local_translator_kind(self.model_dir)
+        self._loaded = False
+        self._tokenizer = None
+        self._model = None
+        self._device = None
+        self._dtype = None
+
+    def _ensure_loaded(self):
+        if self._loaded:
+            return
+        os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
+        import torch
+        from transformers import AutoModelForCausalLM, AutoModelForSeq2SeqLM, AutoTokenizer
+        if torch.cuda.is_available():
+            bf16_ok = hasattr(torch.cuda, "is_bf16_supported") and torch.cuda.is_bf16_supported()
+            device, dtype = "cuda", (torch.bfloat16 if bf16_ok else torch.float16)
+        elif getattr(getattr(torch, "backends", None), "mps", None) is not None and torch.backends.mps.is_available():
+            device, dtype = "mps", torch.float32
+        else:
+            device, dtype = "cpu", torch.float32
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_dir, local_files_only=True)
+        cls = AutoModelForSeq2SeqLM if self.kind == "seq2seq" else AutoModelForCausalLM
+        self._model = cls.from_pretrained(
+            self.model_dir, local_files_only=True, dtype=dtype
+        ).eval().to(device)
+        self._device = device
+        self._dtype = dtype
+        self._loaded = True
+
+    def translate_texts(self, texts, terms=None):
+        if not texts:
+            return []
+        self._ensure_loaded()
+        import torch
+        if self.kind == "seq2seq":
+            if hasattr(self._tokenizer, "src_lang"):
+                self._tokenizer.src_lang = "tha_Thai"
+            bos_id = self._tokenizer.convert_tokens_to_ids("zho_Hans")
+            if bos_id is None or bos_id == getattr(self._tokenizer, "unk_token_id", -1):
+                bos_id = None
+            out = []
+            with torch.inference_mode():
+                for text in texts:
+                    inputs = self._tokenizer(text, return_tensors="pt", truncation=True, max_length=256).to(self._device)
+                    kwargs = {"max_new_tokens": 256, "num_beams": 2}
+                    if bos_id is not None:
+                        kwargs["forced_bos_token_id"] = bos_id
+                    gen = self._model.generate(**inputs, **kwargs)
+                    out.append(clean(self._tokenizer.batch_decode(gen, skip_special_tokens=True)[0]))
+            return out
+
+        glossary_note = ""
+        if terms:
+            pairs = [f"{clean(e.get('原词', ''))}=>{clean(e.get('中文译名', ''))}"
+                     for e in terms if clean(e.get("原词", "")) and clean(e.get("中文译名", ""))]
+            if pairs:
+                glossary_note = " 术语参考：" + "；".join(pairs[:20])
+        out = []
+        with torch.inference_mode():
+            for text in texts:
+                prompt = (
+                    "将以下泰语电商口播翻译为自然准确的简体中文，严格保留数字、价格、色号、买赠和限时信息，只输出译文："
+                    + glossary_note + "\n" + text
+                )
+                if hasattr(self._tokenizer, "apply_chat_template"):
+                    rendered = self._tokenizer.apply_chat_template(
+                        [{"role": "user", "content": prompt}],
+                        tokenize=False, add_generation_prompt=True,
+                    )
+                else:
+                    rendered = prompt + "\n中文："
+                inputs = self._tokenizer(rendered, return_tensors="pt", return_token_type_ids=False)
+                inputs.pop("token_type_ids", None)
+                inputs = inputs.to(self._device)
+                gen = self._model.generate(
+                    **inputs, max_new_tokens=192, do_sample=False,
+                    pad_token_id=self._tokenizer.eos_token_id,
+                )
+                new_tokens = gen[0][inputs["input_ids"].shape[1]:]
+                out.append(clean(self._tokenizer.decode(new_tokens, skip_special_tokens=True)))
+        return out
+
+
 def translation_backend():
     url, model, _ = llm_config()
-    if not url or not model:
-        return None
-    try:
-        kind, _ = classify_endpoint(url)
-        return kind
-    except Problem:
-        return None
+    if url and model:
+        try:
+            kind, _ = classify_endpoint(url)
+            return kind
+        except Problem:
+            return None
+    if local_translator_dir() is not None:
+        return "local-model"
+    return None
 
 
 def require_translator(allow_network=False):
@@ -135,9 +255,34 @@ def call_chat(endpoint, model, key, messages, timeout=120):
     return _extract_json(content)
 
 
-def translate_rows(rows, allow_network=False, terms=None, batch_size=25, caller=None):
+def discover_local_ollama(timeout=1.5, base_url="http://127.0.0.1:11434"):
+    """Auto-detect a locally running Ollama instance on loopback without any network access."""
+    req = Request(base_url.rstrip("/") + "/api/tags", method="GET")
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return None, None
+    models = [m.get("name", "").strip() for m in (data.get("models") or [])
+              if isinstance(m, dict) and m.get("name")]
+    if not models:
+        return None, None
+    # Prefer compact multilingual models strong at Thai->Chinese e-commerce translation.
+    preferred = ("qwen2.5:7b", "qwen2.5:3b", "qwen2.5", "qwen3", "qwen", "gemma3", "gemma2", "llama3")
+    for prefix in preferred:
+        for name in models:
+            if name.lower().startswith(prefix):
+                return base_url.rstrip("/") + "/v1", name
+    return base_url.rstrip("/") + "/v1", models[0]
+
+
+def translate_rows(rows, allow_network=False, terms=None, batch_size=25, caller=None, generate_summary=True):
     """Translate rows into Simplified Chinese and generate a concise summary.
     Returns (zh_list, summary_str)."""
+    if caller is None and translation_backend() == "local-model":
+        engine = LocalTransformersTranslator(local_translator_dir())
+        zh_out = engine.translate_texts([r["th"] for r in rows], terms=terms)
+        return zh_out, ""
     if caller is None:
         _, endpoint, model, key = require_translator(allow_network=allow_network)
         def _call(messages):
@@ -180,6 +325,8 @@ def translate_rows(rows, allow_network=False, terms=None, batch_size=25, caller=
                 raise Problem(f"翻译结果缺少第 {cid:03} 句中文，已停止")
             zh_out[offset + i] = by_id[cid]
 
+    if not generate_summary:
+        return zh_out, ""
     summary_input = [{"id": i + 1, "th": r["th"], "zh": zh_out[i]} for i, r in enumerate(rows)]
     summary_prompt = (
         "请基于以下泰中对照字幕，用 1–2 句简洁简体中文总结商品核心卖点、价格与优惠条件。"

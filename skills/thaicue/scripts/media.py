@@ -69,8 +69,11 @@ def media_tool(name):
     if not base:
         return shutil.which(name)
     exe = Path(base) / (name + (".exe" if os.name == "nt" else ""))
-    if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
-        return str(exe)
+    try:
+        if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
+            return str(exe)
+    except OSError:
+        return None
     return None
 
 
@@ -178,8 +181,11 @@ def ocr_tool():
     explicit = os.environ.get("THAICUE_TESSERACT") or setting("tesseract")
     if explicit:
         exe = Path(explicit)
-        if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
-            return str(exe)
+        try:
+            if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
+                return str(exe)
+        except OSError:
+            return None
         return None
     return shutil.which("tesseract")
 
@@ -242,8 +248,11 @@ def ytdlp_tool():
     explicit = os.environ.get("THAICUE_YTDLP") or setting("ytdlp")
     if explicit:
         exe = Path(explicit)
-        if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
-            return str(exe)
+        try:
+            if exe.is_absolute() and exe.is_file() and not exe.is_symlink():
+                return str(exe)
+        except OSError:
+            return None
         return None
     return shutil.which("yt-dlp")
 
