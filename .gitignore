@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.sqlite3*
+.venv/
+ThaiCue-results/
+results/
+models/
+build/
+dist/
+*.spec
+.env
+runtime.local.json

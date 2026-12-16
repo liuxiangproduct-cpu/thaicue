@@ -1,0 +1,4 @@
+interface:
+  display_name: "ThaiCue 泰语电商字幕"
+  short_description: "从泰语电商视频文本轨或字幕文件整理中文摘要、双语字幕和校对表"
+  default_prompt: "用 $thaicue 运行模拟样例，展示待核价格和交付文件，不下载权重。"
