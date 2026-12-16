@@ -293,8 +293,9 @@ class LiveTranscriber:
         if self.demo_mode:
             return {"ready": True, "mode": "demo", "device": "demo"}
         res = resources()
+        ready = (not res.get("missing_files")) and (not res.get("missing_packages"))
         return {
-            "ready": bool(res.get("audio")),
+            "ready": ready,
             "loaded": self._loaded,
             "mode": "openthai",
             "device": self._device or "unloaded",
