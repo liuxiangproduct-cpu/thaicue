@@ -9,6 +9,7 @@
   let fontSize = 18;
   let lastCue = null;
   let lastRenderedCueId = null;
+  let liveHoldUntil = 0;
   let hostEl = null;
   let thEl = null;
   let zhEl = null;
@@ -317,6 +318,7 @@
         if (hit && hit.id !== lastRenderedCueId) {
           lastRenderedCueId = hit.id;
           lastCue = hit;
+          liveHoldUntil = 0;
           renderCue();
           try {
             chrome.runtime.sendMessage({
@@ -326,7 +328,13 @@
               cueId: hit.id,
             }).catch(() => {});
           } catch (_) {}
-        } else if (!hit && lastCue && lastRenderedCueId !== null && (t < lastCue.start - 300 || t > lastCue.end + 650)) {
+        } else if (
+          !hit &&
+          lastCue &&
+          lastRenderedCueId !== null &&
+          Date.now() > liveHoldUntil &&
+          (t < lastCue.start - 300 || t > lastCue.end + 650)
+        ) {
           lastRenderedCueId = null;
           lastCue = null;
           renderCue();
@@ -404,6 +412,7 @@
     if (msg.type === "SHOW_CUE") {
       lastCue = msg.cue || null;
       lastRenderedCueId = lastCue ? lastCue.id : null;
+      liveHoldUntil = lastCue ? Date.now() + 4000 : 0;
       if (lastCue && lastCue.video_key) {
         const arr = cachedCuesByVideo[lastCue.video_key] || [];
         if (!arr.some((c) => c.id === lastCue.id)) {
