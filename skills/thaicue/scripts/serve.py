@@ -599,7 +599,11 @@ def make_handler(app):
         def do_GET(self):
             path = urlparse(self.path).path.rstrip("/")
             if path == "/api/health":
-                self._send_json(200, app.health())
+                payload = app.health()
+                auth = (self.headers.get("Authorization") or "").strip()
+                if auth:
+                    payload["auth_ok"] = secrets.compare_digest(auth, "Bearer " + app.token)
+                self._send_json(200, payload)
                 return
             if not self._check_auth():
                 return
@@ -742,6 +746,12 @@ def ensure_local_pairing(port=18765, token=None, extension_dir=None):
     return chosen, ext_cfg_path
 
 
+class _LoopbackHTTPServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR allows multiple processes to silently bind the same
+    # 127.0.0.1:port, routing requests to stale instances. Disable reuse on Windows.
+    allow_reuse_address = os.name != "nt"
+
+
 def start_server(port=18765, out_dir="ThaiCue-live", token=None,
                  allow_network=False, demo_asr=False,
                  transcriber=None, translator=None):
@@ -750,7 +760,7 @@ def start_server(port=18765, out_dir="ThaiCue-live", token=None,
         out_dir=out_dir, token=token, allow_network=allow_network,
         demo_asr=demo_asr, transcriber=transcriber, translator=translator,
     )
-    server = ThreadingHTTPServer(("127.0.0.1", int(port)), make_handler(app))
+    server = _LoopbackHTTPServer(("127.0.0.1", int(port)), make_handler(app))
     return server, app
 
 

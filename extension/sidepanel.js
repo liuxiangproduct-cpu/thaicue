@@ -184,6 +184,11 @@ async function checkHealth() {
   const txt = el("health-text");
   try {
     const data = await apiFetch("/api/health");
+    if (data.auth_ok === false) {
+      dot.className = "dot err";
+      txt.textContent = "本机服务认证未同步（请点右侧刷新）";
+      return false;
+    }
     dot.className = "dot ok";
     const asrMode = data.asr && data.asr.mode === "demo" ? "演示模式" :
       (data.asr && data.asr.ready ? "本机语音就绪" : "未装语音模型");
@@ -195,7 +200,7 @@ async function checkHealth() {
     return true;
   } catch (_) {
     dot.className = "dot err";
-    txt.textContent = "未检测到本机服务（请先启动 thaicue serve）";
+    txt.textContent = "未检测到本机服务（请点右侧刷新或重启服务）";
     return false;
   }
 }

@@ -87,13 +87,11 @@ async function readBundledLocalConfig() {
 async function getSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
   const merged = { ...DEFAULT_SETTINGS, ...stored };
-  if (!merged.token) {
-    const bundled = await readBundledLocalConfig();
-    if (bundled) {
-      merged.port = bundled.port;
-      merged.token = bundled.token;
-      await chrome.storage.local.set({ port: merged.port, token: merged.token });
-    }
+  const bundled = await readBundledLocalConfig();
+  if (bundled && (bundled.token !== merged.token || bundled.port !== merged.port)) {
+    merged.port = bundled.port;
+    merged.token = bundled.token;
+    await chrome.storage.local.set({ port: merged.port, token: merged.token });
   }
   return merged;
 }
