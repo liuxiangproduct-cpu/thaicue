@@ -122,7 +122,14 @@
     };
   }
 
+  function removeOrphanOverlays() {
+    document.querySelectorAll("#thaicue-live-overlay-host").forEach((node) => {
+      if (node !== hostEl) node.remove();
+    });
+  }
+
   function ensureOverlay() {
+    removeOrphanOverlays();
     if (hostEl && hostEl.isConnected) return;
     hostEl = document.createElement("div");
     hostEl.id = "thaicue-live-overlay-host";
@@ -356,12 +363,14 @@
     return { ok: true, items, videoKey: id.videoKey, videoTitle: id.videoTitle };
   }
 
+  removeOrphanOverlays();
   startVideoTracker();
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === "PING") {
-      startVideoTracker();
+      removeOrphanOverlays();
+  startVideoTracker();
       sendResponse({ ok: true });
       return;
     }
