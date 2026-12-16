@@ -59,8 +59,10 @@
       };
     }
     if (/\/(video|photo)\/\d+/i.test(location.pathname) || /\/live\/?$/i.test(location.pathname)) {
+      const rawSrc = videoEl ? (videoEl.currentSrc || videoEl.src || "").split("?")[0] : "";
+      const srcSuffix = rawSrc && !rawSrc.startsWith("blob:") ? `#${rawSrc.slice(-24)}` : "";
       return {
-        videoKey: `url:${urlPath}`,
+        videoKey: `url:${urlPath}${srcSuffix}`,
         videoTitle: cleanText(document.title.replace(/\s*\|\s*TikTok$/i, "")) || urlPath,
       };
     }
@@ -271,6 +273,13 @@
   function startVideoTracker() {
     if (trackerTimer) return;
     trackerTimer = setInterval(() => {
+      // Self-destruct cleanly if this content script belongs to a reloaded/removed extension.
+      if (!chrome.runtime || !chrome.runtime.id) {
+        clearInterval(trackerTimer);
+        trackerTimer = null;
+        if (hostEl && hostEl.isConnected) hostEl.remove();
+        return;
+      }
       const st = getVideoState();
       if (!st.videoKey) return;
       if (st.videoKey !== currentVideoKey) {
@@ -280,14 +289,16 @@
         // Clear previous video's subtitle immediately on switch
         lastCue = null;
         renderCue();
-        chrome.runtime.sendMessage({
-          target: "background",
-          type: "VIDEO_CHANGED",
-          videoKey: st.videoKey,
-          videoTitle: st.videoTitle,
-          isLive: st.isLive,
-          durationMs: st.durationMs,
-        }).catch(() => {});
+        try {
+          chrome.runtime.sendMessage({
+            target: "background",
+            type: "VIDEO_CHANGED",
+            videoKey: st.videoKey,
+            videoTitle: st.videoTitle,
+            isLive: st.isLive,
+            durationMs: st.durationMs,
+          }).catch(() => {});
+        } catch (_) {}
       }
 
       // Replay cached cues with <100ms precision on single-video loop without re-translating
@@ -307,12 +318,14 @@
           lastRenderedCueId = hit.id;
           lastCue = hit;
           renderCue();
-          chrome.runtime.sendMessage({
-            target: "background",
-            type: "ACTIVE_CUE_CHANGED",
-            videoKey: currentVideoKey,
-            cueId: hit.id,
-          }).catch(() => {});
+          try {
+            chrome.runtime.sendMessage({
+              target: "background",
+              type: "ACTIVE_CUE_CHANGED",
+              videoKey: currentVideoKey,
+              cueId: hit.id,
+            }).catch(() => {});
+          } catch (_) {}
         } else if (!hit && lastCue && lastRenderedCueId !== null && (t < lastCue.start - 300 || t > lastCue.end + 650)) {
           lastRenderedCueId = null;
           lastCue = null;

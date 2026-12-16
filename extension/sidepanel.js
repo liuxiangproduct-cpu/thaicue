@@ -668,6 +668,10 @@ el("select-all-toggle").addEventListener("change", (e) => {
 });
 
 async function handleReconnect() {
+  if (!chrome.runtime || !chrome.runtime.id) {
+    location.reload();
+    return;
+  }
   const btn = el("reconnect-btn");
   if (!btn || btn.classList.contains("spinning")) return;
   btn.classList.add("spinning");
@@ -682,7 +686,18 @@ async function handleReconnect() {
     const online = await checkHealth();
     if (online) {
       await refreshSessions();
-      showToast("本机服务已刷新连接", false);
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (resp) => {
+        if (resp && resp.ok && resp.state) {
+          capturing = Boolean(resp.state.capturing);
+          if (resp.state.activeVideoKey) {
+            activeVideoKey = resp.state.activeVideoKey;
+            focusedVideoKey = activeVideoKey;
+          }
+          updateCaptureButton();
+          renderTimeline();
+        }
+      });
+      showToast("本机服务与页面状态已刷新", false);
       return;
     }
     // Step 2: Offline -> try auto-restarting local thaicue serve via Native Messaging host

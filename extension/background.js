@@ -163,19 +163,26 @@ async function getVideoState(tabId, fallbackMs) {
   if (!tabId) {
     return { videoKey: "", videoTitle: "", currentTimeMs: fallbackMs, isLive: true, paused: false };
   }
-  try {
-    const res = await chrome.tabs.sendMessage(tabId, { type: "GET_VIDEO_STATE" });
-    if (res && typeof res.currentTimeMs === "number") {
-      return {
-        videoKey: res.videoKey || "",
-        videoTitle: res.videoTitle || "",
-        currentTimeMs: res.currentTimeMs >= 0 ? res.currentTimeMs : fallbackMs,
-        durationMs: res.durationMs || 0,
-        isLive: Boolean(res.isLive),
-        paused: Boolean(res.paused),
-      };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, { type: "GET_VIDEO_STATE" });
+      if (res && typeof res.currentTimeMs === "number") {
+        return {
+          videoKey: res.videoKey || "",
+          videoTitle: res.videoTitle || "",
+          currentTimeMs: res.currentTimeMs >= 0 ? res.currentTimeMs : fallbackMs,
+          durationMs: res.durationMs || 0,
+          isLive: Boolean(res.isLive),
+          paused: Boolean(res.paused),
+        };
+      }
+    } catch (_) {
+      if (attempt === 0) {
+        // Tab navigated or extension reloaded: re-inject content.js and retry once.
+        await ensureContentScript(tabId);
+      }
     }
-  } catch (_) {}
+  }
   return { videoKey: "", videoTitle: "", currentTimeMs: fallbackMs, isLive: true, paused: false };
 }
 
@@ -481,6 +488,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return;
   }
   if (msg.type === "GET_STATE") {
+    if (state.capturing && state.tabId) {
+      ensureContentScript(state.tabId).catch(() => {});
+    }
     sendResponse({ ok: true, state });
     return;
   }
