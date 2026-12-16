@@ -13,7 +13,7 @@ import uuid
 SKILL = Path(__file__).resolve().parents[1]
 PARTS = ("SKILL.md", "agents/openai.yaml", "scripts/cues.py", "scripts/media.py",
          "scripts/translate.py", "scripts/bootstrap.py", "scripts/example.py",
-         "scripts/thaicue.py", "scripts/install.py", "scripts/tc.ps1")
+         "scripts/thaicue.py", "scripts/install.py", "scripts/tc.ps1", "scripts/tc.sh")
 
 
 def digest(path):
@@ -100,6 +100,8 @@ def install(target, ffmpeg_dir=None, dry_run=False, models_dir=None,
         shutil.copyfile(SKILL/part, dest)
         if digest(dest) != expected:
             raise ValueError("复制后校验失败，未启用技能")
+        if os.name != "nt" and part.endswith(".sh"):
+            dest.chmod(0o755)
     if config:
         (stage/"scripts/runtime.local.json").write_text(
             json.dumps(config, ensure_ascii=False), encoding="utf-8")

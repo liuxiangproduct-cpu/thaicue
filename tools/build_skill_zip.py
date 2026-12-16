@@ -21,7 +21,13 @@ def build_zip(output_path):
                 raise ValueError(f"缺少或无效的打包文件: {part}")
             info = zipfile.ZipInfo(f"thaicue/{part}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            zf.writestr(info, src.read_bytes())
+            data = src.read_bytes()
+            if part.endswith(".sh"):
+                data = data.replace(b"\r\n", b"\n")
+                info.external_attr = 0o100755 << 16
+            else:
+                info.external_attr = 0o100644 << 16
+            zf.writestr(info, data)
     sha = hashlib.sha256(output_path.read_bytes()).hexdigest()
     return {"state": "built", "output": str(output_path), "files": len(PARTS), "sha256": sha}
 

@@ -37,7 +37,7 @@ python $tc finish results/tc-xxxxxxxxxx --revision 1 --zh translation.zh.srt --s
 
 ## 安装 Skill 与分享复用
 
-把 `tools/build_skill_zip.py` 生成的 `thaicue-skill.zip` 发给他人后，对方只需在智能体对话中解压并说：**「帮我安装 ThaiCue Skill」**。安装仅写入个人技能目录，先校验十个文件和运行环境，遇到同名目录停止（加 `--upgrade` 可平滑升级并保留本机配置）。安装过程不会联网、下载权重或改动系统 PATH。
+把 `tools/build_skill_zip.py` 生成的 `thaicue-skill.zip` 发给他人后，对方只需在智能体对话中解压并说：**「帮我安装 ThaiCue Skill」**。安装仅写入个人技能目录，先校验十一个文件和运行环境，遇到同名目录停止（加 `--upgrade` 可平滑升级并保留本机配置）。安装过程不会联网、下载权重或改动系统 PATH。支持 Windows、macOS（含 Apple Silicon MPS 加速）与 Linux；macOS 可通过 `brew install uv ffmpeg yt-dlp tesseract tesseract-lang` 一行装齐前置工具，启动脚本为 `scripts/tc.sh`。
 
 首次发送视频并说 **「帮我识别这个视频，生成泰中双语字幕、中文摘要和术语校对表」** 时，智能体会先跑 `doctor` 检查环境；若尚未配置推理依赖或模型，会自动调用内置 `scripts/bootstrap.py` 列出计划并征得一次确认，同意后执行 `--confirm-setup` 一键完成环境搭建、4.36 GB 模型下载与 SHA-256 校验并无缝继续识别交付。之后每次发视频或链接均可一句话直接出结果。
 

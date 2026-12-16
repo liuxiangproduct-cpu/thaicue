@@ -16,7 +16,7 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 
 ## 入口
 
-先定位本 SKILL.md 所在的绝对目录。以下 `TC` 代表 Windows PowerShell 中的 `& (Join-Path $skillRoot 'scripts/tc.ps1')`，其中 $skillRoot 为该目录。其他环境用 Python 3.11+ 的 `python -B scripts/thaicue.py`。保持用户工作目录不变，路径用独立参数传递。先运行 `TC doctor`，只能依据实测报告功能状态。自检仅证明文件与依赖的存在。任务输出目录选择用户指定的本地可写目录，默认用当前目录下的 ThaiCue-results。返回的 job 和 result_ref 都相对此目录。只分享 result_ref 所指目录，不分享 private.sqlite3。
+先定位本 SKILL.md 所在的绝对目录。以下 `TC` 代表 Windows PowerShell 中的 `& (Join-Path $skillRoot 'scripts/tc.ps1')`，或在 macOS / Linux 中的 `sh "$skillRoot/scripts/tc.sh"`，其中 $skillRoot 为该目录。其他环境用 Python 3.11+ 的 `python3 -B scripts/thaicue.py`。保持用户工作目录不变，路径用独立参数传递。先运行 `TC doctor`，只能依据实测报告功能状态。自检仅证明文件与依赖的存在。任务输出目录选择用户指定的本地可写目录，默认用当前目录下的 ThaiCue-results。返回的 job 和 result_ref 都相对此目录。只分享 result_ref 所指目录，不分享 private.sqlite3。
 
 - 演示用 `TC demo --out OUT`。输入是五句虚构的泰语美妆口播，时间、文字和中文均为模拟。不要据此宣称听写成功。
 - 真实媒体先用 `TC inspect FILE`。多音轨时询问全局索引。仅在 media_prerequisites_present 为真、允许本地执行时使用 `TC run FILE --audio N --out OUT`。有明确的泰语文本轨时追加 `--embedded N`，有用户提供的外挂字幕或词表时追加 `--sub FILE`、`--terms CSV`。当 `hard_subtitle_ocr` 为真且需要核对画面烧录价签时可追加 `--ocr`（可选 `--ocr-region bottom`），否则提醒用户未执行画面 OCR。转写使用本地 OpenThai 2.1，时间对齐使用 VISAI，每完成一段即写入断点；若中断，可用 `TC status JOB_DIR` 查看进度并用 `TC resume JOB_DIR` 续跑。报告 timing.visai_ctc 和 timing.speech_fallback 的条数，后者仅有语音片段边界，需复听。不要把对齐条数当成识别准确率。

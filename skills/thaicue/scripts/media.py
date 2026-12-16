@@ -622,11 +622,20 @@ def realign_cue(path, track_index, span, new_text, fall_start, fall_end,
     return realign_bounds(new_text, chars, offset, length, fall_start, fall_end, min_start, max_end)
 
 
+def _select_torch_device(torch_mod):
+    if torch_mod.cuda.is_available():
+        return "cuda", torch_mod.float16
+    mps = getattr(getattr(torch_mod, "backends", None), "mps", None)
+    if mps is not None and mps.is_available():
+        # float32 avoids occasional fp16 NaN in Whisper decoding on Apple Silicon MPS.
+        return "mps", torch_mod.float32
+    return "cpu", torch_mod.float32
+
+
 def _load_openthai(root):
     import torch
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
+    device, dtype = _select_torch_device(torch)
     proc = WhisperProcessor.from_pretrained(root/OPEN, local_files_only=True)
     model = WhisperForConditionalGeneration.from_pretrained(
         root/OPEN, local_files_only=True, use_safetensors=True, dtype=dtype).eval().to(device)
@@ -690,6 +699,8 @@ def infer(path, info, track, checkpoint=None):
             gc.collect()
             if device == "cuda":
                 torch.cuda.empty_cache()
+            elif device == "mps" and hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):
+                torch.mps.empty_cache()
     pending_align = [idx for idx in range(len(segments)) if idx not in align_map]
     if pending_align:
         aligner, input_err = _load_visai(root)

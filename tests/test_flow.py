@@ -633,6 +633,37 @@ class Flow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "缺少系统工具"):
                 bootstrap.run_setup(eng, confirm=True)
 
+    def test_torch_device_selection_and_tc_sh_zip_lf(self):
+        from types import SimpleNamespace
+        t_cuda = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: True),
+            backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: True)),
+            float16="fp16", float32="fp32",
+        )
+        self.assertEqual(media._select_torch_device(t_cuda), ("cuda", "fp16"))
+        t_mps = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+            backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: True)),
+            float16="fp16", float32="fp32",
+        )
+        self.assertEqual(media._select_torch_device(t_mps), ("mps", "fp32"))
+        t_cpu = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+            backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)),
+            float16="fp16", float32="fp32",
+        )
+        self.assertEqual(media._select_torch_device(t_cpu), ("cpu", "fp32"))
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        import build_skill_zip
+        import zipfile
+        zp = self.base / "mac.zip"
+        build_skill_zip.build_zip(zp)
+        with zipfile.ZipFile(zp) as zf:
+            info = zf.getinfo("thaicue/scripts/tc.sh")
+            self.assertEqual((info.external_attr >> 16) & 0o777, 0o755)
+            self.assertNotIn(b"\r\n", zf.read(info))
+
     def test_formula_and_markup(self):
         self.assertEqual(safe_cell(" =1+1"),"' =1+1")
         self.assertEqual(parse(srt([cue(0,150,"a < b & c")],["th"]))[0]["text"],"a < b & c")
