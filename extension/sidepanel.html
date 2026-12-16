@@ -12,42 +12,10 @@
       <span class="dot" id="health-dot" title="本机服务状态"></span>
       <div>
         <div class="title">ThaiCue Live</div>
-        <div class="subtitle" id="health-text">正在检测本机服务...</div>
+        <div class="subtitle" id="health-text">正在连接本机服务...</div>
       </div>
     </div>
-    <button class="icon-btn" id="toggle-settings-btn" title="本机服务与浮层设置">设置</button>
   </header>
-
-  <section class="panel settings-panel hidden" id="settings-panel">
-    <div class="field-row">
-      <label for="port-input">本机端口</label>
-      <input id="port-input" type="number" min="1024" max="65535" value="18765" />
-    </div>
-    <div class="field-row">
-      <label for="token-input">连接 Token</label>
-      <input id="token-input" type="password" placeholder="粘贴 thaicue serve 输出的 token" />
-    </div>
-    <div class="field-row">
-      <label for="overlay-mode">视频浮层</label>
-      <select id="overlay-mode">
-        <option value="bilingual">泰中双语</option>
-        <option value="zh">仅显示中文</option>
-        <option value="th">仅显示泰文</option>
-        <option value="off">关闭浮层</option>
-      </select>
-    </div>
-    <div class="field-row">
-      <label for="font-size">浮层字号</label>
-      <input id="font-size" type="range" min="14" max="28" value="18" />
-      <span id="font-size-val">18px</span>
-    </div>
-    <div class="settings-actions">
-      <button class="btn primary" id="save-settings-btn">保存并测试连接</button>
-    </div>
-    <div class="hint">
-      启动命令：<code>thaicue serve</code>（仅监听 127.0.0.1；体验模式可加 <code>--demo-asr</code>）
-    </div>
-  </section>
 
   <section class="controls">
     <button class="btn primary full" id="capture-btn">开始实时翻译当前视频</button>
@@ -58,7 +26,6 @@
       </select>
       <button class="btn danger-ghost" id="delete-session-btn" title="删除当前选中的历史会话">删</button>
     </div>
-    <div class="banner warn hidden" id="banner"></div>
   </section>
 
   <section class="facts-card hidden" id="facts-card">
@@ -80,9 +47,8 @@
   <main class="timeline" id="timeline">
     <div class="empty-state" id="empty-state">
       <div class="empty-title">准备就绪</div>
-      <p>1. 在本机终端运行 <code>thaicue serve</code> 并把输出的 Token 填入右上角「设置」。</p>
-      <p>2. 打开任意泰语视频/直播页面，点击「开始实时翻译当前视频」。</p>
-      <p>3. 识别与翻译结果会同步显示在视频上方与这里，<strong>点击任意一句即可跳转回看</strong>。</p>
+      <p>打开任意泰语 TikTok 视频或直播，点击上方「开始实时翻译当前视频」。</p>
+      <p>识别与翻译结果会自动显示在视频上方与这里，<strong>点击任意一句即可跳转回看</strong>。</p>
     </div>
   </main>
 
@@ -90,13 +56,15 @@
     <div class="footer-left">
       <label class="chip-toggle" title="全选或取消全选所有视频字幕">
         <input type="checkbox" id="select-all-toggle" />
-        <span id="cue-count">0 份 · 0 条</span>
+        <span id="cue-count">已选 0/0 份</span>
       </label>
     </div>
     <div class="export-group">
-      <button class="btn primary" id="export-txt-btn" disabled>导出字幕.TXT</button>
+      <button class="btn primary is-muted" id="export-txt-btn">导出字幕.TXT</button>
     </div>
   </footer>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="sidepanel.js"></script>
 </body>

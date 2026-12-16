@@ -1,4 +1,4 @@
-// Side Panel UI controller for ThaiCue Live
+// Side Panel UI controller for ThaiCue Live (minimal zero-config edition)
 const el = (id) => document.getElementById(id);
 
 let settings = { port: 18765, token: "", overlayMode: "bilingual", fontSize: 18 };
@@ -10,8 +10,8 @@ let activeVideoKey = "";
 let focusedVideoKey = "";
 let activeCueId = null;
 let manualExpanded = {}; // videoKey -> boolean (reset when user switches video)
-let selectedVideoKeys = new Set(); // checked video groups for export
-let knownVideoKeys = new Set();    // tracks newly discovered groups to auto-check once
+let selectedVideoKeys = new Set(); // default unchecked; user checks before export
+let toastTimer = null;
 
 function formatMs(ms) {
   const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -22,15 +22,30 @@ function formatMs(ms) {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-function showBanner(text, isError = false) {
-  const b = el("banner");
-  if (!text) {
-    b.classList.add("hidden");
-    b.textContent = "";
-    return;
-  }
-  b.textContent = text;
-  b.className = "banner " + (isError ? "err" : "warn");
+function showToast(text, isError = false) {
+  const node = el("toast");
+  if (!node || !text) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  node.textContent = text;
+  node.className = "toast" + (isError ? " err" : "");
+  toastTimer = setTimeout(() => {
+    node.classList.add("hidden");
+  }, 2400);
+}
+
+async function readBundledLocalConfig() {
+  try {
+    const resp = await fetch(chrome.runtime.getURL("config.local.json"));
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data && typeof data.token === "string" && data.token.trim()) {
+      return {
+        port: Number(data.port) || 18765,
+        token: data.token.trim(),
+      };
+    }
+  } catch (_) {}
+  return null;
 }
 
 async function apiFetch(path, options = {}) {
@@ -50,63 +65,6 @@ async function apiFetch(path, options = {}) {
 async function getActiveTabId() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs && tabs[0] ? tabs[0].id : null;
-}
-
-function distillZhGroupTitle(rawTitle, cuesList) {
-  const zhLines = (cuesList || []).map((c) => String(c.zh || "").trim()).filter(Boolean);
-  if (!zhLines.length) return rawTitle || "当前视频";
-  const facts = extractVideoFacts(cuesList);
-  const tags = [];
-  if (facts.prices.length) tags.push(`${facts.prices[0]}฿`);
-  for (const t of facts.promoTags) {
-    const short = t.split("/")[0];
-    if (!tags.includes(short)) tags.push(short);
-    if (tags.length >= 3) break;
-  }
-  let best = "";
-  for (const line of zhLines) {
-    const cleaned = line
-      .replace(/^[，。！？、\s]*(大家好|哈喽|欢迎来到直播间|姐妹们|宝宝们|各位)[，。！？、\s]*/g, "")
-      .replace(/^[，。！？、\s]+|[，。！？、\s]+$/g, "");
-    if (cleaned.length >= 6) {
-      best = cleaned;
-      if (/(泰铢|买|送|包邮|色号|号色|适合|成分|优惠|折扣)/.test(cleaned)) break;
-    }
-  }
-  if (!best) best = zhLines[0];
-  const snippet = best.length > 18 ? best.slice(0, 18) + "…" : best;
-  const authorMatch = String(rawTitle || "").match(/@[\w.\-]+/);
-  const author = authorMatch ? authorMatch[0] + " · " : "";
-  const prefix = tags.length ? `[${tags.join(" ")}] ` : "";
-  return `${author}${prefix}${snippet}`;
-}
-
-function buildVideoGroups(cuesList) {
-  const groups = [];
-  const map = new Map();
-  for (const c of cuesList || []) {
-    const vkey = c.video_key || "default";
-    let g = map.get(vkey);
-    if (!g) {
-      g = {
-        key: vkey,
-        rawTitle: c.video_title || (vkey === "default" ? "当前视频" : vkey),
-        title: c.video_title || (vkey === "default" ? "当前视频" : vkey),
-        cues: [],
-      };
-      map.set(vkey, g);
-      groups.push(g);
-    }
-    if (!knownVideoKeys.has(vkey)) {
-      knownVideoKeys.add(vkey);
-      selectedVideoKeys.add(vkey);
-    }
-    g.cues.push(c);
-  }
-  for (const g of groups) {
-    g.title = distillZhGroupTitle(g.rawTitle, g.cues);
-  }
-  return { groups, map };
 }
 
 function extractVideoFacts(cuesList) {
@@ -157,26 +115,76 @@ function extractVideoFacts(cuesList) {
   return { prices, specs, promoTags };
 }
 
+function distillZhGroupTitle(rawTitle, cuesList) {
+  const zhLines = (cuesList || []).map((c) => String(c.zh || "").trim()).filter(Boolean);
+  if (!zhLines.length) return rawTitle || "当前视频";
+  const facts = extractVideoFacts(cuesList);
+  const tags = [];
+  if (facts.prices.length) tags.push(`${facts.prices[0]}฿`);
+  for (const t of facts.promoTags) {
+    const short = t.split("/")[0];
+    if (!tags.includes(short)) tags.push(short);
+    if (tags.length >= 3) break;
+  }
+  let best = "";
+  for (const line of zhLines) {
+    const cleaned = line
+      .replace(/^[，。！？、\s]*(大家好|哈喽|欢迎来到直播间|姐妹们|宝宝们|各位)[，。！？、\s]*/g, "")
+      .replace(/^[，。！？、\s]+|[，。！？、\s]+$/g, "");
+    if (cleaned.length >= 6) {
+      best = cleaned;
+      if (/(泰铢|买|送|包邮|色号|号色|适合|成分|优惠|折扣)/.test(cleaned)) break;
+    }
+  }
+  if (!best) best = zhLines[0];
+  const snippet = best.length > 18 ? best.slice(0, 18) + "…" : best;
+  const authorMatch = String(rawTitle || "").match(/@[\w.\-]+/);
+  const author = authorMatch ? authorMatch[0] + " · " : "";
+  const prefix = tags.length ? `[${tags.join(" ")}] ` : "";
+  return `${author}${prefix}${snippet}`;
+}
+
+function buildVideoGroups(cuesList) {
+  const groups = [];
+  const map = new Map();
+  for (const c of cuesList || []) {
+    const vkey = c.video_key || "default";
+    let g = map.get(vkey);
+    if (!g) {
+      g = {
+        key: vkey,
+        rawTitle: c.video_title || (vkey === "default" ? "当前视频" : vkey),
+        title: c.video_title || (vkey === "default" ? "当前视频" : vkey),
+        cues: [],
+      };
+      map.set(vkey, g);
+      groups.push(g);
+    }
+    g.cues.push(c);
+  }
+  for (const g of groups) {
+    g.title = distillZhGroupTitle(g.rawTitle, g.cues);
+  }
+  return { groups, map };
+}
+
 async function checkHealth() {
   const dot = el("health-dot");
   const txt = el("health-text");
   try {
     const data = await apiFetch("/api/health");
     dot.className = "dot ok";
-    const asrMode = data.asr && data.asr.mode === "demo" ? "演示 ASR" :
-      (data.asr && data.asr.ready ? "本机 ASR 就绪" : "未装 ASR 模型");
+    const asrMode = data.asr && data.asr.mode === "demo" ? "演示模式" :
+      (data.asr && data.asr.ready ? "本机语音就绪" : "未装语音模型");
     const trInfo = data.translator || {};
     const tr = trInfo.configured
-      ? `翻译: ${trInfo.model || trInfo.backend}`
-      : (trInfo.backend === "browser-fallback" ? "翻译: Chrome 端侧兜底" : "未配翻译");
+      ? `${trInfo.model || trInfo.backend}`
+      : (trInfo.backend === "browser-fallback" ? "Chrome 端侧翻译" : "仅泰文");
     txt.textContent = `已连接 · ${asrMode} · ${tr}`;
-    if (!trInfo.configured && trInfo.hint) {
-      showBanner(trInfo.hint, false);
-    }
     return true;
   } catch (_) {
     dot.className = "dot err";
-    txt.textContent = `未连接到 127.0.0.1:${settings.port}`;
+    txt.textContent = "未检测到本机服务（请先启动 thaicue serve）";
     return false;
   }
 }
@@ -187,7 +195,7 @@ async function refreshSessions() {
   try {
     const data = await apiFetch("/api/sessions");
     const sessions = data.sessions || [];
-    select.innerHTML = `<option value="">-- 选择历史回顾 (${sessions.length}) --</option>`;
+    select.innerHTML = `<option value="">-- 历史回顾 (${sessions.length}) --</option>`;
     for (const s of sessions) {
       const opt = document.createElement("option");
       opt.value = s.id;
@@ -204,7 +212,6 @@ async function loadSession(sid) {
     currentCues = [];
     focusedVideoKey = "";
     selectedVideoKeys.clear();
-    knownVideoKeys.clear();
     renderTimeline();
     return;
   }
@@ -213,13 +220,11 @@ async function loadSession(sid) {
     currentSessionId = data.id;
     currentCues = data.cues || [];
     selectedVideoKeys.clear();
-    knownVideoKeys.clear();
     manualExpanded = {};
     focusedVideoKey = "";
     renderTimeline();
-    showBanner("");
   } catch (err) {
-    showBanner(err.message, true);
+    showToast(err.message, true);
   }
 }
 
@@ -278,7 +283,7 @@ function updateFooterState(allGroups) {
 
   el("cue-count").textContent = `已选 ${selectedCount}/${totalGroups} 份`;
   const exportBtn = el("export-txt-btn");
-  exportBtn.disabled = totalGroups === 0;
+  exportBtn.classList.toggle("is-muted", selectedCount === 0);
   exportBtn.textContent = selectedCount > 0 ? `导出字幕.TXT (${selectedCount})` : "导出字幕.TXT";
 }
 
@@ -328,7 +333,7 @@ function renderTimeline() {
       ? activeVideoKey
       : groups[groups.length - 1].key;
 
-  let expandedKeys = [];
+  const expandedKeys = [];
   for (const g of groups) {
     const isActive = g.key === effectiveActiveKey;
     const isExpanded = q
@@ -352,7 +357,7 @@ function renderTimeline() {
     cb.type = "checkbox";
     cb.className = "group-checkbox";
     cb.checked = selectedVideoKeys.has(g.key);
-    cb.title = "勾选以包含在导出字幕.TXT中";
+    cb.title = "勾选以导出字幕.TXT";
     cb.addEventListener("click", (e) => e.stopPropagation());
     cb.addEventListener("change", () => {
       if (cb.checked) selectedVideoKeys.add(g.key);
@@ -437,7 +442,7 @@ function renderTimeline() {
         const tabId = await getActiveTabId();
         chrome.runtime.sendMessage({ type: "SEEK_VIDEO", tabId, timeMs: c.start, cue: c }, (resp) => {
           if (resp && !resp.ok && resp.error) {
-            showBanner(resp.error, false);
+            showToast(resp.error, false);
           }
         });
       });
@@ -449,7 +454,6 @@ function renderTimeline() {
     box.appendChild(groupEl);
   }
 
-  // Sync top ecommerce facts card strictly to the currently expanded/focused video
   let factsKey = "";
   if (focusedVideoKey && expandedKeys.includes(focusedVideoKey)) {
     factsKey = focusedVideoKey;
@@ -490,7 +494,7 @@ function handleExportTxt() {
   const { groups } = buildVideoGroups(currentCues);
   const chosen = groups.filter((g) => selectedVideoKeys.has(g.key));
   if (!chosen.length) {
-    showBanner("请先在上方勾选要导出的视频字幕。", true);
+    showToast("请先在上方勾选要导出的视频字幕", false);
     return;
   }
 
@@ -531,43 +535,17 @@ function handleExportTxt() {
     ? chosen[0].title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 32) || "thaicue"
     : `thaicue_${chosen.length}份字幕`;
   downloadText(`${safeName}.txt`, blocks.join("\n"));
-  showBanner(`已导出 ${chosen.length} 份字幕到 ${safeName}.txt`, false);
-}
-
-async function readBundledLocalConfig() {
-  try {
-    const resp = await fetch(chrome.runtime.getURL("config.local.json"));
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    if (data && typeof data.token === "string" && data.token.trim()) {
-      return {
-        port: Number(data.port) || 18765,
-        token: data.token.trim(),
-      };
-    }
-  } catch (_) {}
-  return null;
+  showToast(`已导出 ${chosen.length} 份字幕`, false);
 }
 
 async function init() {
+  const bundled = await readBundledLocalConfig();
   const stored = await chrome.storage.local.get(["port", "token", "overlayMode", "fontSize"]);
   settings = { ...settings, ...stored };
-  if (!settings.token) {
-    const bundled = await readBundledLocalConfig();
-    if (bundled) {
-      settings.port = bundled.port;
-      settings.token = bundled.token;
-      await chrome.storage.local.set({ port: settings.port, token: settings.token });
-    }
-  }
-  el("port-input").value = settings.port;
-  el("token-input").value = settings.token;
-  el("overlay-mode").value = settings.overlayMode;
-  el("font-size").value = settings.fontSize;
-  el("font-size-val").textContent = `${settings.fontSize}px`;
-
-  if (!settings.token) {
-    el("settings-panel").classList.remove("hidden");
+  if (bundled) {
+    settings.port = bundled.port;
+    settings.token = bundled.token;
+    await chrome.storage.local.set({ port: settings.port, token: settings.token });
   }
 
   await checkHealth();
@@ -588,72 +566,32 @@ async function init() {
   });
 }
 
-el("toggle-settings-btn").addEventListener("click", () => {
-  el("settings-panel").classList.toggle("hidden");
-});
-
-el("font-size").addEventListener("input", (e) => {
-  el("font-size-val").textContent = `${e.target.value}px`;
-});
-
-el("save-settings-btn").addEventListener("click", async () => {
-  settings = {
-    port: Number(el("port-input").value) || 18765,
-    token: el("token-input").value.trim(),
-    overlayMode: el("overlay-mode").value,
-    fontSize: Number(el("font-size").value) || 18,
-  };
-  await chrome.storage.local.set(settings);
-  const tabId = await getActiveTabId();
-  chrome.runtime.sendMessage({
-    type: "UPDATE_OVERLAY",
-    tabId,
-    overlayMode: settings.overlayMode,
-    fontSize: settings.fontSize,
-  });
-  const ok = await checkHealth();
-  if (ok) {
-    await refreshSessions();
-    showBanner("本机服务已连接，配置已保存。", false);
-    el("settings-panel").classList.add("hidden");
-  } else {
-    showBanner("无法连接本机服务，请确认已运行 thaicue serve 且端口正确。", true);
-  }
-});
-
 el("capture-btn").addEventListener("click", async () => {
-  showBanner("");
   if (capturing) {
     chrome.runtime.sendMessage({ type: "STOP_CAPTURE" }, (resp) => {
       capturing = false;
       updateCaptureButton();
       refreshSessions();
-      if (resp && !resp.ok && resp.error) showBanner(resp.error, true);
+      if (resp && !resp.ok && resp.error) showToast(resp.error, true);
     });
-    return;
-  }
-  if (!settings.token) {
-    el("settings-panel").classList.remove("hidden");
-    showBanner("请先在上方填写 thaicue serve 输出的连接 Token。", true);
     return;
   }
   const tabId = await getActiveTabId();
   if (!tabId) {
-    showBanner("未找到可捕获的活动标签页。", true);
+    showToast("未找到可捕获的活动标签页", true);
     return;
   }
   el("capture-btn").disabled = true;
   chrome.runtime.sendMessage({ type: "START_CAPTURE", tabId }, (resp) => {
     el("capture-btn").disabled = false;
     if (!resp || !resp.ok) {
-      showBanner((resp && resp.error) || "启动实时翻译失败", true);
+      showToast((resp && resp.error) || "启动实时翻译失败", true);
       return;
     }
     capturing = true;
     currentSessionId = resp.session.id;
     currentCues = [];
     selectedVideoKeys.clear();
-    knownVideoKeys.clear();
     manualExpanded = {};
     activeVideoKey = (resp.state && resp.state.activeVideoKey) || "";
     focusedVideoKey = activeVideoKey;
@@ -664,26 +602,20 @@ el("capture-btn").addEventListener("click", async () => {
 });
 
 el("grab-sub-btn").addEventListener("click", async () => {
-  showBanner("");
-  if (!settings.token) {
-    el("settings-panel").classList.remove("hidden");
-    showBanner("请先填写连接 Token。", true);
-    return;
-  }
   const tabId = await getActiveTabId();
   chrome.runtime.sendMessage({ type: "GRAB_SUBTITLES", tabId }, (resp) => {
     if (!resp || !resp.ok) {
-      showBanner((resp && resp.error) || "抓取页面字幕失败", true);
+      showToast((resp && resp.error) || "抓取页面字幕失败", true);
       return;
     }
     currentSessionId = resp.sessionId;
     if (resp.videoKey) {
       activeVideoKey = resp.videoKey;
       focusedVideoKey = resp.videoKey;
-      selectedVideoKeys.add(resp.videoKey);
     }
     loadSession(resp.sessionId);
     refreshSessions();
+    showToast(`已抓取 ${resp.count || 0} 条页面字幕`, false);
   });
 });
 
@@ -698,11 +630,11 @@ el("delete-session-btn").addEventListener("click", async () => {
     currentSessionId = null;
     currentCues = [];
     selectedVideoKeys.clear();
-    knownVideoKeys.clear();
     renderTimeline();
     await refreshSessions();
+    showToast("已删除该回顾会话", false);
   } catch (err) {
-    showBanner(err.message, true);
+    showToast(err.message, true);
   }
 });
 
@@ -761,11 +693,10 @@ chrome.runtime.onMessage.addListener((msg) => {
       renderTimeline();
       refreshSessions();
     }
-    if (msg.warning) showBanner(msg.warning, false);
   } else if (msg.type === "TAB_AUTHORIZED") {
-    showBanner(`已授权当前页面（${msg.title || "视频页"}），可以点击「开始实时翻译」。`, false);
+    showToast("已授权当前视频页，点击开始实时翻译", false);
   } else if (msg.type === "RUNTIME_ERROR" && msg.error) {
-    showBanner(msg.error, true);
+    showToast(msg.error, true);
   }
 });
 
