@@ -25,6 +25,61 @@ MAX_CHUNK_BYTES = 16000 * 2 * 30  # 30 seconds of 16kHz 16-bit mono PCM
 MAX_JSON_BYTES = 1024 * 1024      # 1 MB JSON payload cap
 SILENCE_RMS_THRESHOLD = 0.004
 
+_MUSIC_TAG_RE = re.compile(
+    r"^\s*(?:[\[\(（【].*?(?:ดนตรี|เพลง|music|bgm|applause|laughter|silence|เสียง).*?[\]\)）】]|[\s♪♫♬♩🎵🎶\.…,\-!?~]+)\s*$",
+    re.IGNORECASE,
+)
+_HALLUCINATION_FILLERS = frozenset({
+    "อืม", "อือ", "เอ่อ", "อ่า", "อ้า", "หืม", "ฮ่า", "ฮะ", "เออ", "อุ๊ย", "โอ๊ย",
+    "hmm", "hm", "uh", "um", "ah", "oh", "thank you", "thanks for watching",
+})
+_REPEAT_PHRASE_RE = re.compile(r"(.{2,18}?)(?:\s*\1){3,}")
+_REPEAT_CHAR_RE = re.compile(r"(.)\1{6,}")
+
+
+def _is_hallucinated_asr(text):
+    """Filter obvious Whisper pure-BGM hallucinations (music tags, isolated grunts, loops)."""
+    t = clean(text or "")
+    if not t:
+        return True
+    if _MUSIC_TAG_RE.match(t):
+        return True
+    low = re.sub(r"[\s\.…,!?;:\"'~ๆ]+", " ", t).strip().lower()
+    if not low or len(low) <= 1 or low in _HALLUCINATION_FILLERS:
+        return True
+    if _REPEAT_CHAR_RE.search(t) or _REPEAT_PHRASE_RE.search(t):
+        return True
+    return False
+
+
+def _looks_like_speech_pcm(audio_np, sr=16000):
+    """Ultra-fast (<1ms) acoustic gate rejecting obvious pure-BGM drones/sub-bass before ASR."""
+    import numpy as np
+    if audio_np is None or len(audio_np) < int(sr * 0.25):
+        return False
+    # 1. Frame-level RMS modulation: speech has syllable fluctuations; steady chords/drones are flat.
+    frame = max(1, int(sr * 0.03))
+    n_frames = len(audio_np) // frame
+    if n_frames >= 6:
+        frames = audio_np[: n_frames * frame].reshape(n_frames, frame)
+        rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
+        mean_rms = float(np.mean(rms))
+        if mean_rms < SILENCE_RMS_THRESHOLD:
+            return False
+        cv = float(np.std(rms) / (mean_rms + 1e-9))
+        # Steady flat tone / pad with almost zero amplitude modulation
+        if cv < 0.08:
+            return False
+    # 2. Speech-band (300-3400 Hz) energy ratio: reject pure sub-bass (<250 Hz) thumps/drones.
+    spec = np.abs(np.fft.rfft(audio_np)) ** 2
+    total_energy = float(np.sum(spec)) + 1e-12
+    freqs = np.fft.rfftfreq(len(audio_np), d=1.0 / sr)
+    speech_mask = (freqs >= 300.0) & (freqs <= 3400.0)
+    speech_ratio = float(np.sum(spec[speech_mask]) / total_energy)
+    if speech_ratio < 0.12:
+        return False
+    return True
+
 
 def _now_iso():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -327,6 +382,12 @@ class LiveTranscriber:
         os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
         root = Path(model_root()).resolve()
         self._proc, self._model, self._device, self._dtype = _load_openthai(root)
+        nospeech_id = self._proc.tokenizer.convert_tokens_to_ids("<|nospeech|>")
+        if (
+            getattr(self._model.generation_config, "no_speech_id", None) is None
+            and nospeech_id is not None
+        ):
+            self._model.generation_config.no_speech_id = nospeech_id
         self._loaded = True
 
     def transcribe_pcm16(self, raw_bytes):
@@ -350,6 +411,8 @@ class LiveTranscriber:
             import torch
             usable = len(raw_bytes) - (len(raw_bytes) % 2)
             audio = np.frombuffer(raw_bytes[:usable], dtype="<i2").astype(np.float32) / 32768.0
+            if not _looks_like_speech_pcm(audio, sr=SR):
+                return ""
             with torch.inference_mode():
                 inputs = self._proc(
                     audio, sampling_rate=SR, return_tensors="pt", return_attention_mask=True
@@ -363,8 +426,13 @@ class LiveTranscriber:
                     num_beams=2,
                     no_repeat_ngram_size=12,
                     do_sample=False,
+                    temperature=0.0,
+                    no_speech_threshold=0.6,
+                    logprob_threshold=-1.0,
+                    compression_ratio_threshold=2.2,
                 )
-                return clean(self._proc.batch_decode(prediction, skip_special_tokens=True)[0])
+                text = clean(self._proc.batch_decode(prediction, skip_special_tokens=True)[0])
+                return "" if _is_hallucinated_asr(text) else text
 
 
 class LiveTranslator:

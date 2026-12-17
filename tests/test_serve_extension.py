@@ -345,6 +345,29 @@ class ServeAndExtensionTests(unittest.TestCase):
         self.assertIn("参考上面的信息，把下面的文本翻译成中文，注意不需要翻译上文，也不要额外解释：", p2)
         self.assertIn("วันนี้มารีวิวสกินแคร์ตัวใหม่", p2)
 
+    def test_pure_bgm_acoustic_and_hallucination_filters(self):
+        # Hallucination / music-tag text filter
+        self.assertTrue(serve._is_hallucinated_asr("[ดนตรี]"))
+        self.assertTrue(serve._is_hallucinated_asr("♪ ♫"))
+        self.assertTrue(serve._is_hallucinated_asr("อืม"))
+        self.assertTrue(serve._is_hallucinated_asr("ขอบคุณค่ะ ขอบคุณค่ะ ขอบคุณค่ะ ขอบคุณค่ะ"))
+        self.assertFalse(serve._is_hallucinated_asr("โปรวันนี้ลดเหลือ 199 บาท"))
+
+        # Acoustic gate: steady flat tone & pure sub-bass should be rejected; modulated speech-band passes
+        try:
+            import numpy as np
+        except ImportError:
+            return
+        sr = 16000
+        t = np.linspace(0, 1.5, int(sr * 1.5), dtype=np.float32)
+        steady_chord = 0.2 * (np.sin(2 * np.pi * 220 * t) + np.sin(2 * np.pi * 440 * t))
+        self.assertFalse(serve._looks_like_speech_pcm(steady_chord, sr=sr))
+        sub_bass = 0.3 * np.sin(2 * np.pi * 90 * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 4 * t))
+        self.assertFalse(serve._looks_like_speech_pcm(sub_bass, sr=sr))
+        # Syllable-modulated speech-band signal (4 Hz envelope on 800Hz + 1600Hz)
+        speech_like = 0.2 * (np.sin(2 * np.pi * 800 * t) + 0.6 * np.sin(2 * np.pi * 1600 * t)) * np.maximum(0.0, np.sin(2 * np.pi * 4 * t))
+        self.assertTrue(serve._looks_like_speech_pcm(speech_like, sr=sr))
+
 
 if __name__ == "__main__":
     unittest.main()
