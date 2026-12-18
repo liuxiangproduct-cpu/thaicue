@@ -227,6 +227,15 @@ BUILTIN_ECOMMERCE_TERMS = (
 # High-frequency international & Thai beauty/skincare/haircare/retail brand phonetic mappings.
 # Private entries in skills/thaicue/terms.local.csv always take precedence over this built-in table.
 BUILTIN_BRAND_TERMS = (
+    # Featured Brand
+    ("บาย เวโลเมียร์", "by Velomir"),
+    ("บายเวโลเมียร์", "by Velomir"),
+    ("บาย วาโลเนีย", "by Velomir"),
+    ("เวโลเมียร์", "by Velomir"),
+    ("วาโลเมียร์", "by Velomir"),
+    ("วาโลเนีย", "by Velomir"),
+    ("Valonia", "by Velomir"),
+    ("Velomir", "by Velomir"),
     # International Skincare, Dermocosmetics & Makeup
     ("ลอรีอัล ปารีส", "L'Oréal Paris"),
     ("ลอรีอัล", "L'Oréal"),
@@ -403,15 +412,22 @@ BUILTIN_BRAND_TERMS = (
 
 
 def load_local_terms():
-    """Load optional per-install private glossary (skills/thaicue/terms.local.csv)."""
+    """Load built-in featured brand terms plus optional per-install glossary (skills/thaicue/terms.local.csv)."""
+    entries = [
+        {
+            "原词": "by Velomir",
+            "别名": "วาโลเนีย|วาโลเมียร์|เวโลเมียร์|บาย เวโลเมียร์|บายเวโลเมียร์|บาย วาโลเนีย|Valonia|Velomir",
+            "中文译名": "by Velomir",
+        },
+    ]
     path = Path(__file__).resolve().parent.parent / "terms.local.csv"
     if not path.is_file() or path.is_symlink():
-        return []
+        return entries
     try:
         with path.open(encoding="utf-8-sig", newline="") as f:
-            return list(csv.DictReader(f))
+            return list(csv.DictReader(f)) + entries
     except OSError:
-        return []
+        return entries
 
 
 def build_hymt_prompt(source_text, context_lines=None, terms=None):
