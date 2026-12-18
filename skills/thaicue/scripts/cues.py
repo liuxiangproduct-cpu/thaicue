@@ -250,6 +250,40 @@ def markdown(t):
     return re.sub(r"([\\\[\]*_!])", r"\\\1", html.escape(t, quote=False))
 
 
+def spoken_script_txt(rows):
+    """Format translated Chinese cues into a clean, line-broken spoken-copy TXT."""
+    lines = ["【口播】"]
+    for r in rows:
+        zh = clean(r.get("zh", ""))
+        if not zh:
+            continue
+        # Split long cues naturally after sentence-ending punctuation for script readability.
+        parts = re.split(r"(?<=[。！？；])\s*", zh)
+        for p in parts:
+            p = p.strip()
+            if p:
+                lines.append(p)
+    return "\n".join(lines) + "\n"
+
+
+def _mmss(ms):
+    total_sec = max(0, int(ms) // 1000)
+    h, rem = divmod(total_sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02}:{m:02}:{s:02}" if h else f"{m:02}:{s:02}"
+
+
+def timeline_script_txt(rows):
+    """Format translated Chinese cues with audio timestamps as a readable TXT."""
+    lines = ["【带音轨时间戳 · 中文口播】"]
+    for r in rows:
+        zh = clean(r.get("zh", ""))
+        if not zh:
+            continue
+        lines.append(f"[{_mmss(r['start'])} - {_mmss(r['end'])}] {zh}")
+    return "\n".join(lines) + "\n"
+
+
 def export(doc, directory):
     rows = doc["rows"]
     validate(rows, doc.get("duration"))
@@ -259,6 +293,8 @@ def export(doc, directory):
     if full:
         files["translation.zh.srt"] = srt(rows, ["zh"])
         files["bilingual.th-zh.srt"] = srt(rows, ["th", "zh"])
+        files["script.zh.txt"] = spoken_script_txt(rows)
+        files["timeline.zh.txt"] = timeline_script_txt(rows)
     head = ["# ThaiCue · " + doc["label"], "", f"共 {len(rows)} 句，待核 {pending} 项。", ""]
     head += [markdown(w) for w in doc.get("warnings", [])] + ["", "## 中文摘要", ""]
     points, transcript = [], []

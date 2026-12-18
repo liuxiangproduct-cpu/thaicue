@@ -1,5 +1,6 @@
 """Optional local or remote OpenAI-compatible translation and summary adapter.
 Zero third-party dependencies. Never logs or stores API keys in config files."""
+import csv
 import ipaddress
 import json
 import os
@@ -141,21 +142,41 @@ BUILTIN_ECOMMERCE_TERMS = (
 )
 
 
+def load_local_terms():
+    """Load optional per-install private glossary (skills/thaicue/terms.local.csv)."""
+    path = Path(__file__).resolve().parent.parent / "terms.local.csv"
+    if not path.is_file() or path.is_symlink():
+        return []
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
 def build_hymt_prompt(source_text, context_lines=None, terms=None):
     """Build official HY-MT1.5 ZH<=>XX prompt with optional context and matched terminology."""
     src = clean(source_text or "")
     src_low = src.lower()
     matched = []
     seen = set()
-    for entry in (terms or []):
-        s = clean(entry.get("原词", ""))
-        t = clean(entry.get("中文译名", ""))
-        if s and t and s.lower() in src_low and s not in seen:
-            seen.add(s)
-            matched.append((s, t))
+    combined_terms = list(terms or []) + load_local_terms()
+    for entry in combined_terms:
+        canonical = clean(entry.get("原词", ""))
+        target = clean(entry.get("中文译名", ""))
+        if not target:
+            continue
+        aliases = [clean(a) for a in str(entry.get("别名", "")).split("|") if clean(a)]
+        candidates = ([canonical] if canonical else []) + aliases
+        for cand in candidates:
+            key = cand.lower()
+            if key and key in src_low and key not in seen:
+                seen.add(key)
+                matched.append((cand, target))
     for s, t in BUILTIN_ECOMMERCE_TERMS:
-        if s.lower() in src_low and s not in seen:
-            seen.add(s)
+        key = s.lower()
+        if key in src_low and key not in seen:
+            seen.add(key)
             matched.append((s, t))
     term_block = ""
     if matched:

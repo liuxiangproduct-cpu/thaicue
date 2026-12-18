@@ -25,6 +25,19 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 - **选 2（仅浏览器插件）** 或 **选 3（两个都要）**：先征得一次性确认（含本地免费翻译模型选型：推荐 `hy-mt-1.8b` 约 3.6 GB，轻配机可选 `nllb-600m` 约 1.2 GB，均免装 Ollama），随后执行 `python -B (Join-Path $skillRoot 'scripts/bootstrap.py') --with-local-translator hy-mt-1.8b --confirm-setup`；该命令会自动下载验证模型、生成本机专属 Token 写入 `extension/config.local.json`，并自动为插件固定 ID 注册用户级 Chrome/Edge 原生重启通道（**全程无需粘贴 Token，也无需提供扩展 ID**）。装完后在后台启动 `TC serve`，最后告诉用户 `extension/` 文件夹路径，让用户在 `chrome://extensions/`（或 `edge://extensions/`）开启开发者模式并点击「加载已解压的扩展程序」确认即可开箱使用。
 - 验证通过后，若用户已发送视频或需求，**直接接续**执行识别、翻译摘要与交付，无需重复发送。
 
+## 一句话快速更新 ThaiCue 版本
+
+当用户说「更新 ThaiCue」「更新 ThaiCue 版本」「升级 ThaiCue」时，按以下无损原地升级流程执行（**不重下模型、不丢配置与词表**）：
+
+1. **判断安装形态并拉取最新版**：
+   - 若当前位于 Git 克隆仓库（存在 `.git` 目录）：执行 `git pull --ff-only`（如工作区有未提交改动先提示用户）。
+   - 若为独立安装的 Skill 目录（如 `~/.codex/skills/thaicue` 或 `~/.claude/skills/thaicue`）：先向用户确认联网后，下载最新 Release 包 `https://github.com/liuxiangproduct-cpu/thaicue/releases/latest/download/thaicue-skill.zip` 解压至临时目录，执行 `python -B <临时目录>/thaicue/scripts/install.py --host <codex|claude> --upgrade`（自动保留原有 `scripts/runtime.local.json` 与 `terms.local.csv`）。
+2. **环境核验**：执行 `TC doctor` 确认依赖与本地模型正常。
+3. **如已安装浏览器插件**：
+   - 如 `extension/` 文件有更新，提示用户在 `chrome://extensions/`（或 `edge://extensions/`）点击 ThaiCue Live 卡片上的刷新图标 `↻`（固定扩展 ID，无需重新配置 Token 或原生通道）；
+   - 如本机 `TC serve` 正在运行，重启服务或让用户点插件右上角 `↻` 重启使后端新能力生效。
+4. **回报结果**：向用户简要列出更新后的版本号与主要改进点。
+
 ## 入口
 
 先定位本 SKILL.md 所在的绝对目录。以下 `TC` 代表 Windows PowerShell 中的 `& (Join-Path $skillRoot 'scripts/tc.ps1')`，或在 macOS / Linux 中的 `sh "$skillRoot/scripts/tc.sh"`，其中 $skillRoot 为该目录。其他环境用 Python 3.11+ 的 `python3 -B scripts/thaicue.py`。保持用户工作目录不变，路径用独立参数传递。先运行 `TC doctor`，只能依据实测报告功能状态。自检仅证明文件与依赖的存在。任务输出目录选择用户指定的本地可写目录，默认用当前目录下的 ThaiCue-results。返回的 job 和 result_ref 都相对此目录。只分享 result_ref 所指目录，不分享 private.sqlite3。
@@ -43,7 +56,7 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 
 若 `doctor` 显示已配置 `translation_backend`（本机回环服务 `local` 或经用户同意并传入 `--allow-network` 的 `remote`），可在 `subtitles`/`run`/`resume`/`batch` 中直接追加 `--translate`，或对未翻译任务执行 `TC translate JOB_DIR --revision R` 自动生成中文译文与摘要。否则原文留在本机时，除非用户已允许把文字交给当前智能体，否则仅报告已完成的文件和待核数量。用户也可以直接提供中文 SRT 与纯文本摘要。
 
-用户授权当前智能体翻译后，只读取授权范围的字幕。逐条保留时间码和编号，英文品牌按原拼写，色号保留前导零，区分浓度、容量、划线价、券后价、运费、买赠条件和商品切换。主播的功效宣称保留归属。听不清、矛盾或缺上下文的事实不得补全，争议数字不写进摘要。在 JOB_DIR 下生成 UTF-8 中文 SRT 和简短纯文本摘要，放在交付子目录外。执行 `TC finish JOB_DIR --revision R --zh ZH_SRT --summary TXT`。不覆盖现有译文。核对文件数、状态和待核项。把结果目录、双语 SRT、摘要、校对表以可点击的本地链接交给用户。无需在对话中重复全文。
+用户授权当前智能体翻译后，只读取授权范围的字幕。逐条保留时间码和编号，英文品牌按原拼写，色号保留前导零，区分浓度、容量、划线价、券后价、运费、买赠条件和商品切换。主播的功效宣称保留归属。听不清、矛盾或缺上下文的事实不得补全，争议数字不写进摘要。在 JOB_DIR 下生成 UTF-8 中文 SRT 和简短纯文本摘要，放在交付子目录外。执行 `TC finish JOB_DIR --revision R --zh ZH_SRT --summary TXT`。不覆盖现有译文。核对文件数、状态和待核项。默认同时产出两份 TXT：纯口播文案 `script.zh.txt` 与带音轨时间戳版 `timeline.zh.txt`，优先将这两份 TXT 及结果目录以可点击的本地链接交给用户。无需在对话中重复全文。如本机存在 `terms.local.csv`，系统会自动加载其中的自有品牌与专业术语词表。
 
 ## 修订
 

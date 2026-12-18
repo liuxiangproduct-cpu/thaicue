@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unicodedata
 from urllib.parse import urlparse
 
@@ -254,7 +255,16 @@ def ytdlp_tool():
         except OSError:
             return None
         return None
-    return shutil.which("yt-dlp")
+    found = shutil.which("yt-dlp")
+    if found:
+        return found
+    sibling = Path(sys.executable).resolve().parent / ("yt-dlp.exe" if os.name == "nt" else "yt-dlp")
+    try:
+        if sibling.is_file() and not sibling.is_symlink():
+            return str(sibling)
+    except OSError:
+        return None
+    return None
 
 
 def require_ytdlp():

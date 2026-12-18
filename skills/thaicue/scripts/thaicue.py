@@ -17,7 +17,7 @@ from media import (burn_subtitles, embedded, extract_hard_subtitles, fetch_url_m
                    fetch_url_subtitles, file_signature, infer, is_url, local_file,
                    ocr_backend, pick, probe, probe_url, realign_cue, require_models,
                    require_ocr, require_ytdlp, resources, safe_url, ytdlp_tool)
-from translate import require_translator, translate_rows, translation_backend
+from translate import load_local_terms, require_translator, translate_rows, translation_backend
 
 ALIGN_ISSUE_PREFIXES = ("部分字符未对齐", "手改重对齐", "连续口播过长")
 
@@ -127,11 +127,12 @@ def finalize_audio_doc(path, info, rows, opts):
     elif any(t["kind"] == "video" for t in info["streams"]):
         warnings.append("此开发版未执行画面 OCR。")
     validate(rows, duration)
-    term_entries = None
+    term_entries = load_local_terms()
     if opts.get("terms"):
         with local_file(opts["terms"]).open(encoding="utf-8-sig", newline="") as f:
-            term_entries = list(csv.DictReader(f))
-            glossary(rows, term_entries)
+            term_entries = list(csv.DictReader(f)) + term_entries
+    if term_entries:
+        glossary(rows, term_entries)
     doc = dict(rows=rows, label="本机音轨转写", mode="audio", warnings=warnings,
                summary="", duration=duration, extras=extras)
     if opts.get("zh") and opts.get("translate"):
@@ -215,11 +216,12 @@ def prepare(args):
             "zh": args.zh, "summary": args.summary,
         })
     validate(rows, duration)
-    term_entries = None
+    term_entries = load_local_terms()
     if args.terms:
         with local_file(args.terms).open(encoding="utf-8-sig", newline="") as f:
-            term_entries = list(csv.DictReader(f))
-            glossary(rows, term_entries)
+            term_entries = list(csv.DictReader(f)) + term_entries
+    if term_entries:
+        glossary(rows, term_entries)
     doc = dict(rows=rows, label=label, mode=mode, warnings=warnings,
                summary="", duration=duration, extras=extras)
     if args.zh and getattr(args, "translate", False):

@@ -44,6 +44,7 @@ def install(target, ffmpeg_dir=None, dry_run=False, models_dir=None,
             raise ValueError("安装包不完整或包含链接")
         files[part] = digest(f)
     config = {}
+    old_terms_bytes = None
     if existing and upgrade:
         old_cfg = target/"scripts/runtime.local.json"
         if old_cfg.is_file() and not old_cfg.is_symlink():
@@ -53,6 +54,12 @@ def install(target, ffmpeg_dir=None, dry_run=False, models_dir=None,
                     config.update(loaded)
             except (ValueError, OSError):
                 raise ValueError("旧版 runtime.local.json 损坏，请先人工检查") from None
+        old_terms = target/"terms.local.csv"
+        if old_terms.is_file() and not old_terms.is_symlink():
+            try:
+                old_terms_bytes = old_terms.read_bytes()
+            except OSError:
+                old_terms_bytes = None
     if ffmpeg_dir is not None:
         root = ffmpeg_dir.resolve(strict=True)
         suffix = ".exe" if os.name == "nt" else ""
@@ -106,6 +113,8 @@ def install(target, ffmpeg_dir=None, dry_run=False, models_dir=None,
     if config:
         (stage/"scripts/runtime.local.json").write_text(
             json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    if old_terms_bytes is not None:
+        (stage/"terms.local.csv").write_bytes(old_terms_bytes)
     checked = subprocess.run([sys.executable, "-B", "-X", "utf8", str(stage/"scripts/thaicue.py"),
                               "doctor"], capture_output=True, timeout=30, check=True)
     health = json.loads(checked.stdout)

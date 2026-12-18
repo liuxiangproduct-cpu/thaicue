@@ -10,5 +10,6 @@ dist/
 *.spec
 .env
 runtime.local.json
+skills/thaicue/terms.local.csv
 extension/config.local.json
 ThaiCue-live/

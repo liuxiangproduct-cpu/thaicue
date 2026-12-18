@@ -44,7 +44,7 @@ class Flow(unittest.TestCase):
         self.assertNotIn("199",report(draft))
         self.assertNotIn("299",report(draft))
         done=self.call("apply",job,"--revision",1,"--cue","002","--keep")
-        self.assertEqual(done["files"],5)
+        self.assertEqual(done["files"],7)
         self.assertIn("199",report(done))
         self.assertNotIn("299",report(done))
         self.assertNotIn("199",report(draft))
@@ -69,8 +69,10 @@ class Flow(unittest.TestCase):
         summary.write_text("口播介绍",encoding="utf8")
         ok=self.call("subtitles",s,"--subtitle-only","--zh",z,"--summary",summary)
         self.assertEqual(ok["mode"],"subtitle_only")
-        self.assertEqual(ok["files"],5)
+        self.assertEqual(ok["files"],7)
         path=self.base/"ThaiCue-results"/ok["result_ref"]
+        self.assertTrue((path/"script.zh.txt").is_file())
+        self.assertTrue((path/"timeline.zh.txt").is_file())
         self.assertIn("未核验原声",(path/"report.zh.md").read_text(encoding="utf8"))
         z.write_text(z.read_text(encoding="utf8").replace("09,000","09,005"),encoding="utf8")
         self.call("subtitles",s,"--subtitle-only","--zh",z,code=2)
@@ -499,7 +501,7 @@ class Flow(unittest.TestCase):
             res = thaicue.run(thaicue.parser().parse_args(
                 ["subtitles", str(src), "--subtitle-only", "--translate", "--out", str(out_dir)]))
             self.assertEqual(res["state"], "completed")
-            self.assertEqual(res["files"], 5)
+            self.assertEqual(res["files"], 7)
             rep = (out_dir/res["result_ref"]/"report.zh.md").read_text(encoding="utf8")
             self.assertIn("自动摘要", rep)
 
@@ -512,7 +514,7 @@ class Flow(unittest.TestCase):
         with patch.object(thaicue, "translate_rows", return_value=(zh_lines, "补齐摘要")):
             done = thaicue.run(thaicue.parser().parse_args(["translate", str(job_dir), "--revision", "1"]))
             self.assertEqual(done["state"], "completed")
-            self.assertEqual(done["files"], 5)
+            self.assertEqual(done["files"], 7)
             with self.assertRaises(Problem):
                 thaicue.run(thaicue.parser().parse_args(["translate", str(job_dir), "--revision", "2"]))
 

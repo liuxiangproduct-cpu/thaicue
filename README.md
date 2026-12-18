@@ -7,7 +7,7 @@ v0.1 开发预览。面向**泰语电商带货、美妆视频与直播切片**�
 - **专为泰语电商高危错误防错**：自动识别个位到万位泰铢口语（如 `หนึ่งพันเก้าร้อยเก้าสิบเก้าบาท` ↔ `1999`），盯防双商品价格顺序颠倒、买赠（`แถม`）、包邮门槛（`ส่งฟรี + ถึงจะ`）、优惠券/折扣码、限时限量与否定条件（`ไม่รวม`），保护英文品牌原拼写、容量浓度与色号前导零（如 `01`）。
 - **多源证据交叉核对，不静默改写原声**：支持本机语音听写（OpenThai 2.1 + VISAI 字符级强制对齐）、离线画面硬字幕 OCR、平台/内嵌/外挂字幕多路交叉比对与局部时间漂移对齐；口播与画面价签冲突自动标待核进校对表，争议数字不提前写进摘要。
 - **本地离线优先、安全可回滚**：默认离线运行，视频留在本机；在线链接提取与远程翻译均需显式 `--allow-network`，自动拦截内网地址，API Key 仅走环境变量不落盘。内置 SQLite 版本化状态机，支持长视频 `resume` 断点续跑、手改原文自动单句重对齐及随时 `undo` 撤销。
-- **从输入到交付一条龙**：支持本地视频/音频、公开 `https://` 链接、现成 SRT/VTT 与文件夹/链接清单容错批处理（`batch`）；标准交付三轨 SRT（泰/中/双语）+ 中文摘要报告 + CSV 校对表，另支持一键导出结构化电商选品卡（`cards`）与软/硬字幕回写视频（`burn`）。
+- **从输入到交付一条龙**：支持本地视频/音频、公开 `https://` 链接、现成 SRT/VTT 与文件夹/链接清单容错批处理（`batch`）；标准交付三轨 SRT（泰/中/双语）+ 中文摘要报告 + CSV 校对表 + **纯口播文案 `script.zh.txt` 与带音轨时间戳版 `timeline.zh.txt`**；支持本机私有专业词表 `skills/thaicue/terms.local.csv`（自动在离线 Skill 与浏览器实时翻译双端生效），另支持一键导出结构化电商选品卡（`cards`）与软/硬字幕回写视频（`burn`）。
 - **跨平台低门槛复用**：支持 Windows（CUDA / CPU）与 macOS（Apple Silicon `mps` 加速 + `tc.sh`）。内置 `bootstrap.py`，分享 `thaicue-skill.zip` 后只需在对话中安装，首次发视频经一次确认即可自动完成依赖安装、19 份模型下载与 SHA-256 校验，之后每次一句话直出。
 
 ## 试用
@@ -54,6 +54,14 @@ python $tc finish results/tc-xxxxxxxxxx --revision 1 --zh translation.zh.srt --s
 安装仅写入个人技能目录，先校验包内文件和运行环境，遇到同名目录停止（加 `--upgrade` 可平滑升级并保留本机配置）。支持 Windows（CUDA / CPU）、macOS（Apple Silicon MPS + `scripts/tc.sh`）与 Linux；macOS 可通过 `brew install uv ffmpeg yt-dlp tesseract tesseract-lang` 一行装齐前置工具。
 
 首次使用时智能体会先展示初始化计划并征得一次确认，同意后自动完成隔离环境搭建、模型下载校验与免 Token 配对；若选装了浏览器插件，最后仅需用户在 `chrome://extensions/`（或 `edge://extensions/`）确认加载 `extension/` 目录即可开箱使用。
+
+### 一句话快速更新版本
+
+已安装过 ThaiCue 的用户，后续只需对自己的 AI 智能体说：**「更新 ThaiCue 版本」**，智能体会自动：
+- **Git 仓库用户**：执行 `git pull --ff-only` 拉取最新代码；
+- **独立 Skill 用户**：自动下载 GitHub `latest` Release 的 `thaicue-skill.zip` 并执行 `install.py --upgrade` 原地无损升级；
+- **零数据丢失**：全程自动保留本机已下载的模型、免 Token 配对信息（`runtime.local.json` / `extension/config.local.json`）以及自定义专业词表（`terms.local.csv`），不重下模型、不丢配置；
+- 若已装浏览器插件，点击 `chrome://extensions/` 刷新图标或插件顶栏 `↻` 即可立即生效。
 
 ```powershell
 python -B skills/thaicue/scripts/install.py --host codex --dry-run
