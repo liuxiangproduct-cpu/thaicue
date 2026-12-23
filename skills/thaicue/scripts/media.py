@@ -746,3 +746,32 @@ def infer(path, info, track, checkpoint=None):
     for idx in range(len(segments)):
         out.extend(align_map.get(idx, []))
     return out
+
+
+def extract_audio_mp3(source_path, out_path):
+    """Extract a lightweight 16kHz mono MP3 audio track from a local media file."""
+    src = local_file(source_path)
+    out = Path(out_path).expanduser()
+    if ".." in out.parts or out.drive.startswith("\\\\"):
+        raise Problem("音频输出路径必须位于本机且不可包含上级跳转")
+    out = out.absolute()
+    if out.exists() and (out.is_symlink() or out.is_dir()):
+        raise Problem("音频输出路径无效")
+    for p in out.parents:
+        if p.is_symlink() or getattr(p, "is_junction", lambda: False)():
+            raise Problem("音频输出目录不可使用链接")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = media_tool("ffmpeg")
+    if not ffmpeg:
+        raise Problem("缺少 ffmpeg，无法提取音频轨")
+    cmd = [ffmpeg, "-y", "-v", "error", "-protocol_whitelist", "file,pipe",
+           "-i", str(src), "-vn", "-ac", "1", "-ar", str(SR), "-b:a", "64k", str(out)]
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        raise Problem("提取音频超时") from None
+    except OSError:
+        raise Problem("无法调用 ffmpeg 提取音频") from None
+    if res.returncode or not out.is_file() or not out.stat().st_size:
+        raise Problem("提取音频失败，请确认视频包含有效音轨")
+    return out

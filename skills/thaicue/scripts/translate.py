@@ -430,30 +430,51 @@ def load_local_terms():
         return entries
 
 
-def build_hymt_prompt(source_text, context_lines=None, terms=None):
-    """Build official HY-MT1.5 ZH<=>XX prompt with optional context and matched terminology."""
+def build_hymt_prompt(source_text, context_lines=None, terms=None, direction="th2zh"):
+    """Build official HY-MT1.5 ZH<=>TH prompt with optional context and matched terminology."""
     src = clean(source_text or "")
     src_low = src.lower()
     matched = []
     seen = set()
     combined_terms = list(terms or []) + load_local_terms()
-    for entry in combined_terms:
-        canonical = clean(entry.get("原词", ""))
-        target = clean(entry.get("中文译名", ""))
-        if not target:
-            continue
-        aliases = [clean(a) for a in str(entry.get("别名", "")).split("|") if clean(a)]
-        candidates = ([canonical] if canonical else []) + aliases
-        for cand in candidates:
-            key = cand.lower()
+    if direction == "zh2th":
+        for entry in combined_terms:
+            canonical = clean(entry.get("原词", ""))
+            zh_name = clean(entry.get("中文译名", ""))
+            if not (canonical and zh_name):
+                continue
+            for cand in (zh_name, canonical):
+                key = cand.lower()
+                if key and key in src_low and key not in seen:
+                    seen.add(key)
+                    matched.append((cand, canonical))
+        for th_term, zh_term in (*BUILTIN_BRAND_TERMS, *BUILTIN_ECOMMERCE_TERMS):
+            key = zh_term.lower()
             if key and key in src_low and key not in seen:
                 seen.add(key)
-                matched.append((cand, target))
-    for s, t in (*BUILTIN_BRAND_TERMS, *BUILTIN_ECOMMERCE_TERMS):
-        key = s.lower()
-        if key in src_low and key not in seen:
-            seen.add(key)
-            matched.append((s, t))
+                # Keep English/Latin brand names unchanged; map Chinese terms to Thai.
+                target = zh_term if all(ord(c) < 128 for c in zh_term) else th_term
+                matched.append((zh_term, target))
+        target_lang = "泰语"
+    else:
+        for entry in combined_terms:
+            canonical = clean(entry.get("原词", ""))
+            target = clean(entry.get("中文译名", ""))
+            if not target:
+                continue
+            aliases = [clean(a) for a in str(entry.get("别名", "")).split("|") if clean(a)]
+            candidates = ([canonical] if canonical else []) + aliases
+            for cand in candidates:
+                key = cand.lower()
+                if key and key in src_low and key not in seen:
+                    seen.add(key)
+                    matched.append((cand, target))
+        for s, t in (*BUILTIN_BRAND_TERMS, *BUILTIN_ECOMMERCE_TERMS):
+            key = s.lower()
+            if key in src_low and key not in seen:
+                seen.add(key)
+                matched.append((s, t))
+        target_lang = "中文"
     term_block = ""
     if matched:
         term_lines = "\n".join(f"{s} 翻译成 {t}" for s, t in matched[:10])
@@ -463,10 +484,10 @@ def build_hymt_prompt(source_text, context_lines=None, terms=None):
         ctx_text = "\n".join(ctx)
         return (
             f"{term_block}{ctx_text}\n"
-            f"参考上面的信息，把下面的文本翻译成中文，注意不需要翻译上文，也不要额外解释：\n{src}"
+            f"参考上面的信息，把下面的文本翻译成{target_lang}，注意不需要翻译上文，也不要额外解释：\n{src}"
         )
     return (
-        f"{term_block}将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n{src}"
+        f"{term_block}将以下文本翻译为{target_lang}，注意只需要输出翻译后的结果，不要额外解释：\n\n{src}"
     )
 
 

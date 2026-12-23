@@ -219,12 +219,13 @@ def glossary(rows, entries):
                     flag(r, "术语写法待核")
 
 
-def validate(rows, duration=None):
+def validate(rows, duration=None, direction="th2zh"):
     last = 0
+    src_key = "zh" if direction == "zh2th" else "th"
     for i, r in enumerate(rows, 1):
         if not (last <= r["start"] < r["end"]) or (duration is not None and r["end"] > duration):
             raise Problem(f"片段 {i:03} 时间交叠、倒置或越界")
-        if not r["th"]:
+        if not r.get(src_key):
             raise Problem(f"片段 {i:03} 原文为空")
         last = r["end"]
 
@@ -284,17 +285,54 @@ def timeline_script_txt(rows):
     return "\n".join(lines) + "\n"
 
 
+def thai_spoken_script_txt(rows):
+    """Format translated Thai cues into a clean spoken-copy TXT."""
+    lines = ["【บทพูดภาษาไทย】"]
+    for r in rows:
+        th = clean(r.get("th", ""))
+        if th:
+            lines.append(th)
+    return "\n".join(lines) + "\n"
+
+
+def bilingual_timeline_txt(rows):
+    """Format Chinese-to-Thai cues with audio timestamps as a bilingual TXT."""
+    lines = ["【带音轨时间戳 · 中泰双语对照】", ""]
+    for r in rows:
+        zh = clean(r.get("zh", ""))
+        th = clean(r.get("th", ""))
+        if not (zh or th):
+            continue
+        lines.append(f"[{_mmss(r['start'])} - {_mmss(r['end'])}]")
+        if zh:
+            lines.append(f"中文：{zh}")
+        if th:
+            lines.append(f"泰文：{th}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def export(doc, directory):
     rows = doc["rows"]
-    validate(rows, doc.get("duration"))
-    full = all(r["zh"] for r in rows)
+    direction = doc.get("direction", "th2zh")
+    validate(rows, doc.get("duration"), direction=direction)
     pending = sum(r["status"] == "待核" for r in rows)
-    files = {"original.th.srt": srt(rows, ["th"])}
-    if full:
-        files["translation.zh.srt"] = srt(rows, ["zh"])
-        files["bilingual.th-zh.srt"] = srt(rows, ["th", "zh"])
-        files["script.zh.txt"] = spoken_script_txt(rows)
-        files["timeline.zh.txt"] = timeline_script_txt(rows)
+    if direction == "zh2th":
+        full = all(r["th"] for r in rows)
+        files = {"original.zh.srt": srt(rows, ["zh"])}
+        if full:
+            files["translation.th.srt"] = srt(rows, ["th"])
+            files["bilingual.zh-th.srt"] = srt(rows, ["zh", "th"])
+            files["script.th.txt"] = thai_spoken_script_txt(rows)
+            files["timeline.zh-th.txt"] = bilingual_timeline_txt(rows)
+    else:
+        full = all(r["zh"] for r in rows)
+        files = {"original.th.srt": srt(rows, ["th"])}
+        if full:
+            files["translation.zh.srt"] = srt(rows, ["zh"])
+            files["bilingual.th-zh.srt"] = srt(rows, ["th", "zh"])
+            files["script.zh.txt"] = spoken_script_txt(rows)
+            files["timeline.zh.txt"] = timeline_script_txt(rows)
     head = ["# ThaiCue · " + doc["label"], "", f"共 {len(rows)} 句，待核 {pending} 项。", ""]
     head += [markdown(w) for w in doc.get("warnings", [])] + ["", "## 中文摘要", ""]
     points, transcript = [], []

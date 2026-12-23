@@ -13,10 +13,11 @@ from cues import (Problem, TRANSLATION_ISSUE_PREFIXES, bind, check_translation,
                   clean, clear_translation_issues, cue, export, extract_ecommerce_facts,
                   flag, glossary, markdown, parse, srt, validate)
 from example import demo
-from media import (burn_subtitles, embedded, extract_hard_subtitles, fetch_url_media,
-                   fetch_url_subtitles, file_signature, infer, is_url, local_file,
-                   ocr_backend, pick, probe, probe_url, realign_cue, require_models,
-                   require_ocr, require_ytdlp, resources, safe_url, ytdlp_tool)
+from media import (burn_subtitles, embedded, extract_audio_mp3, extract_hard_subtitles,
+                   fetch_url_media, fetch_url_subtitles, file_signature, infer, is_url,
+                   local_file, ocr_backend, pick, probe, probe_url, realign_cue,
+                   require_models, require_ocr, require_ytdlp, resources, safe_url,
+                   ytdlp_tool)
 from translate import load_local_terms, require_translator, translate_rows, translation_backend
 
 ALIGN_ISSUE_PREFIXES = ("部分字符未对齐", "手改重对齐", "连续口播过长")
@@ -88,6 +89,19 @@ def attach_chinese(doc, zh, summary):
         check_translation(r)
     doc["summary"] = clean(local_file(summary).read_text(encoding="utf-8-sig")) if summary else ""
     doc["warnings"] = [w for w in doc["warnings"] if not w.startswith(("尚未提供翻译","未提供概括"))]
+    if not doc["summary"]:
+        doc["warnings"].append("未提供概括，以下按时间列出译文。")
+
+
+def attach_thai(doc, th, summary):
+    rows = doc["rows"]
+    translated = read_sub(th)
+    if [(s["start"], s["end"]) for s in translated] != [(r["start"], r["end"]) for r in rows]:
+        raise Problem("泰文稿时间码或条数不匹配，未套用译文")
+    for r, s in zip(rows, translated):
+        r["th"] = s["text"]
+    doc["summary"] = clean(local_file(summary).read_text(encoding="utf-8-sig")) if summary else ""
+    doc["warnings"] = [w for w in doc["warnings"] if not w.startswith(("尚未提供翻译", "未提供概括"))]
     if not doc["summary"]:
         doc["warnings"].append("未提供概括，以下按时间列出译文。")
 
@@ -204,7 +218,13 @@ def prepare(args):
         else:
             signals = read_sub(args.file)
             label = "仅依据字幕，未核验原声"
-        rows = [cue(s["start"], s["end"], s["text"], "subtitle") for s in signals]
+        direction = getattr(args, "direction", "th2zh") or "th2zh"
+        if direction == "zh2th":
+            rows = [dict(start=s["start"], end=s["end"], raw=clean(s["text"]), th="", zh=clean(s["text"]),
+                         source="subtitle", refs=[], issues=[], terms=[], status="未修改") for s in signals]
+            label = "中译泰口播字幕（zh2th）"
+        else:
+            rows = [cue(s["start"], s["end"], s["text"], "subtitle") for s in signals]
         mode = "subtitle_only"
     else:
         path = local_file(args.file)
@@ -215,15 +235,25 @@ def prepare(args):
             "embedded": args.embedded, "sub": args.sub, "terms": args.terms,
             "zh": args.zh, "summary": args.summary,
         })
-    validate(rows, duration)
+    direction = getattr(args, "direction", "th2zh") or "th2zh"
+    validate(rows, duration, direction=direction)
     term_entries = load_local_terms()
     if args.terms:
         with local_file(args.terms).open(encoding="utf-8-sig", newline="") as f:
             term_entries = list(csv.DictReader(f)) + term_entries
     if term_entries:
         glossary(rows, term_entries)
-    doc = dict(rows=rows, label=label, mode=mode, warnings=warnings,
-               summary="", duration=duration, extras=extras)
+    doc = dict(rows=rows, label=label, mode=mode, direction=direction,
+               tone=getattr(args, "tone", "neutral") or "neutral",
+               warnings=warnings, summary="", duration=duration, extras=extras)
+    if direction == "zh2th":
+        if getattr(args, "th", None):
+            attach_thai(doc, args.th, args.summary)
+        elif args.summary:
+            raise Problem("先提供同时间码的泰文稿")
+        else:
+            warnings.append("尚未提供泰文翻译，当前仅有中文原文。")
+        return doc
     if args.zh and getattr(args, "translate", False):
         raise Problem("不能同时指定 --zh 和 --translate")
     if args.zh:
@@ -263,8 +293,17 @@ def review(db, args, rev, doc):
     if args.revision != rev:
         raise Problem("版本已变化，请获取最新 status 后重试")
     if args.command == "finish":
+        if doc.get("direction") == "zh2th":
+            if any(r["th"] for r in doc["rows"]):
+                raise Problem("任务已有译文，不覆盖现有修订")
+            if not getattr(args, "th", None):
+                raise Problem("中译泰任务请使用 --th 提供同时间码泰文稿")
+            attach_thai(doc, args.th, args.summary)
+            return doc
         if any(r["zh"] for r in doc["rows"]):
             raise Problem("任务已有译文，不覆盖现有修订")
+        if not getattr(args, "zh", None):
+            raise Problem("请使用 --zh 提供同时间码中文稿")
         attach_chinese(doc, args.zh, args.summary)
         return doc
     if args.command == "translate":
@@ -537,13 +576,27 @@ def run(args):
         caps = resources(args.verify)
         backend = ocr_backend()
         t_backend = translation_backend()
-        return dict(protocol=1, version="0.1-dev", demo=True, subtitle_only=True,
+        return dict(protocol=1, version="0.2.0", demo=True, subtitle_only=True,
+                    bidirectional_zh2th=True,
                     embedded_text=not caps["missing_tools"], host_translation="opt-in",
                     media_prerequisites_present=not any(caps.values()), **caps,
                     local_translation=(t_backend == "local"),
                     translation_backend=t_backend,
                     hard_subtitle_ocr=bool(backend),
                     ocr_backend=backend, url_fetch=bool(ytdlp_tool()), cloud=False)
+    if args.command == "extract-audio":
+        if is_url(args.file):
+            if not getattr(args, "allow_network", False):
+                raise Problem("在线链接需要显式传入 --allow-network 才会联网读取")
+            safe_url(args.file)
+            require_ytdlp()
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="thaicue-extract-") as tmp:
+                media_path, _ = fetch_url_media(args.file, Path(tmp), need_video=False)
+                out_mp3 = extract_audio_mp3(media_path, args.out)
+        else:
+            out_mp3 = extract_audio_mp3(args.file, args.out)
+        return dict(protocol=1, command="extract-audio", state="completed", output=out_mp3.name)
     if args.command == "serve":
         from serve import run_serve
         return run_serve(
@@ -566,7 +619,7 @@ def run(args):
         new = True
     elif args.command in ("demo", "subtitles"):
         doc = prepare(args)
-        validate(doc["rows"], doc["duration"])
+        validate(doc["rows"], doc["duration"], direction=doc.get("direction", "th2zh"))
         root = folder(args.out) / ("tc-"+secrets.token_hex(5))
         root.mkdir(mode=0o700)
         new = True
@@ -602,7 +655,10 @@ def run(args):
             rev += 1
             db.execute("INSERT INTO versions VALUES(?,?)", (rev,json.dumps(doc,ensure_ascii=False)))
         pending = [f"{i:03}" for i,r in enumerate(doc["rows"],1) if r["status"] == "待核"]
-        partial = not all(r["zh"] for r in doc["rows"]) or not doc.get("summary")
+        if doc.get("direction") == "zh2th":
+            partial = not all(r["th"] for r in doc["rows"]) or not doc.get("summary")
+        else:
+            partial = not all(r["zh"] for r in doc["rows"]) or not doc.get("summary")
         state = "needs_review" if pending else "partial" if partial else "completed"
         result = dict(protocol=1, mode=doc["mode"], job=root.name, revision=rev, state=state,
                       count=len(doc["rows"]), pending=pending, warnings=doc["warnings"])
@@ -678,6 +734,10 @@ def parser():
     inspect_p = cmd.add_parser("inspect")
     inspect_p.add_argument("file")
     inspect_p.add_argument("--allow-network",action="store_true")
+    extract_p = cmd.add_parser("extract-audio")
+    extract_p.add_argument("file")
+    extract_p.add_argument("--out", required=True)
+    extract_p.add_argument("--allow-network", action="store_true")
     for name in ("demo","subtitles","run"):
         s = cmd.add_parser(name)
         s.add_argument("--out",default="ThaiCue-results")
@@ -695,6 +755,9 @@ def parser():
         s.add_argument("--translate",action="store_true")
         if name == "subtitles":
             s.add_argument("--subtitle-only",action="store_true")
+            s.add_argument("--direction",choices=("th2zh","zh2th"),default="th2zh")
+            s.add_argument("--th")
+            s.add_argument("--tone",choices=("neutral","female","male"),default="neutral")
         else:
             s.add_argument("--audio",type=int)
             s.add_argument("--sub")
@@ -735,7 +798,8 @@ def parser():
         if name == "translate":
             s.add_argument("--allow-network",action="store_true")
         if name == "finish":
-            s.add_argument("--zh", required=True)
+            s.add_argument("--zh")
+            s.add_argument("--th")
             s.add_argument("--summary", required=True)
         if name == "apply":
             s.add_argument("--cue",type=int,required=True)

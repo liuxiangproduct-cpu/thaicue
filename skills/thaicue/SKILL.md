@@ -52,6 +52,14 @@ description: 当用户请求 ThaiCue 演示、泰语 TikTok 带货、美妆视�
 - 批量处理多个本地文件或 `.txt` 链接清单时，使用 `TC batch TARGET --out OUT`（按需追加 `--subtitle-only`、`--allow-network`、`--ocr`、`--translate`、`--terms CSV`）；单条失败不中断队列，最终交付 `batch-report.zh.md` 汇总表。
 - 需要结构化选品信息卡时执行 `TC cards JOB_DIR`（产出 `product-card.json` 与 `product-card.zh.md`）；需要将字幕回写到视频时执行 `TC burn JOB_DIR VIDEO --out OUT.mp4 --track bilingual --mode soft`（或 `--mode hard` 烧录硬字幕）。
 
+## 中译泰双向流程（中文视频 / 字幕 → 地道泰语口播，`zh2th`）
+
+当用户发送中文带货/科普视频、中文视频链接或中文字幕，要求提取中文并翻译成泰文口播 TXT 时（无需下载额外中文语音模型）：
+
+1. **提取音轨**：若输入为本地视频（或解压后的 `.mp4`）执行 `TC extract-audio FILE --out OUT.mp3`；若为公开链接且用户同意联网，追加 `--allow-network`。
+2. **听写校对与泰语翻译**：读取抽出的轻量 MP3 音轨生成精准中文时间轴字幕 `source.zh.srt`（校对品牌名、化学/美妆专有名词与数字）；再按用户指定或原声口吻（`--tone female` 女达人种草 `ค่ะ` / `--tone male` 男科普 `ครับ` / `neutral` 中立）翻译为地道泰语时间轴字幕 `target.th.srt`，严格保留英文品牌原拼写（如 `by Velomir` 及内置国际/泰国美妆大牌）。
+3. **标准化导出双版 TXT**：执行 `TC subtitles source.zh.srt --subtitle-only --direction zh2th --tone <female|male|neutral> --th target.th.srt --summary summary.txt --out OUT`（也可先生成初稿再用 `TC finish JOB_DIR --revision 1 --th target.th.srt --summary summary.txt`）。系统会自动产出 **纯泰文口播版 `script.th.txt`** 与 **带音轨时间戳中泰对照版 `timeline.zh-th.txt`**（同时保留中/泰/双语 SRT），优先把这两份 TXT 以可点击链接交给用户。
+
 ## 译文与摘要
 
 若 `doctor` 显示已配置 `translation_backend`（本机回环服务 `local` 或经用户同意并传入 `--allow-network` 的 `remote`），可在 `subtitles`/`run`/`resume`/`batch` 中直接追加 `--translate`，或对未翻译任务执行 `TC translate JOB_DIR --revision R` 自动生成中文译文与摘要。否则原文留在本机时，除非用户已允许把文字交给当前智能体，否则仅报告已完成的文件和待核数量。用户也可以直接提供中文 SRT 与纯文本摘要。

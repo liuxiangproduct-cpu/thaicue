@@ -721,6 +721,50 @@ class Flow(unittest.TestCase):
         self.assertEqual(len(list(windows(np.frombuffer(pcm(movie,2),"<i2")/32768))),1)
         self.call("run",movie,"--audio",2,code=2)
 
+    def test_zh2th_bidirectional_subtitles_and_hymt_prompt(self):
+        zh_srt = self.base / "source.zh.srt"
+        th_srt = self.base / "target.th.srt"
+        summary = self.base / "summary.txt"
+        zh_srt.write_text(
+            "1\n00:00:00,000 --> 00:00:05,000\n大家好，今天测评 by Velomir 干发喷雾。\n\n"
+            "2\n00:00:05,500 --> 00:00:10,000\n喷在发根上就能去油增加蓬松感。\n",
+            encoding="utf8",
+        )
+        th_srt.write_text(
+            "1\n00:00:00,000 --> 00:00:05,000\nสวัสดีค่ะทุกคน วันนี้มารีวิวดรายแชมพู by Velomir ค่ะ\n\n"
+            "2\n00:00:05,500 --> 00:00:10,000\nฉีดที่โคนผมช่วยลดความมันและเพิ่มวอลลุ่มได้เลยค่ะ\n",
+            encoding="utf8",
+        )
+        summary.write_text("中译泰干发喷雾测评口播", encoding="utf8")
+
+        # 1. Partial zh2th job (Chinese source only) -> finish with --th
+        part = self.call("subtitles", zh_srt, "--subtitle-only", "--direction", "zh2th", "--tone", "female")
+        self.assertEqual(part["state"], "partial")
+        self.assertEqual(part["files"], 3)
+        job_dir = self.base / "ThaiCue-results" / part["job"]
+        done = self.call("finish", job_dir, "--revision", 1, "--th", th_srt, "--summary", summary)
+        self.assertEqual(done["state"], "completed")
+        self.assertEqual(done["files"], 7)
+        out_dir = self.base / "ThaiCue-results" / done["result_ref"]
+        self.assertTrue((out_dir / "original.zh.srt").is_file())
+        self.assertTrue((out_dir / "translation.th.srt").is_file())
+        self.assertTrue((out_dir / "bilingual.zh-th.srt").is_file())
+        script_txt = (out_dir / "script.th.txt").read_text(encoding="utf8")
+        timeline_txt = (out_dir / "timeline.zh-th.txt").read_text(encoding="utf8")
+        self.assertIn("by Velomir", script_txt)
+        self.assertIn("[00:00 - 00:05]", timeline_txt)
+        self.assertIn("中文：", timeline_txt)
+        self.assertIn("泰文：", timeline_txt)
+
+        # 2. HY-MT1.5 zh2th prompt reverses terminology and targets Thai
+        prompt = translate.build_hymt_prompt("这款 by Velomir 干发喷雾不卡粉", direction="zh2th")
+        self.assertIn("翻译为泰语", prompt)
+        self.assertIn("by Velomir 翻译成 by Velomir", prompt)
+
+        # 3. doctor reports v0.2.0 and bidirectional_zh2th
+        doc = self.call("doctor")
+        self.assertTrue(doc.get("bidirectional_zh2th"))
+
 
 if __name__=="__main__":
     unittest.main()
