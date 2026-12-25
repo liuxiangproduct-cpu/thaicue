@@ -1,0 +1,85 @@
+name: Release ThaiCue Skill
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Enforce tag format, doctor version match, and immutable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid release tag format: $TAG" >&2
+            exit 1
+          fi
+
+          DOCTOR_VER=$(python -B -c 'import json, subprocess; print(json.loads(subprocess.check_output(["python", "-B", "skills/thaicue/scripts/thaicue.py", "doctor"], text=True))["version"])')
+          EXPECTED_VER="${TAG#v}"
+          if [[ "$DOCTOR_VER" != "$EXPECTED_VER" ]]; then
+            echo "Version mismatch: tag=$TAG (expected $EXPECTED_VER), doctor version=$DOCTOR_VER" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Published tags are immutable; bump to a new tag instead." >&2
+            exit 1
+          fi
+
+      - name: Run unit tests
+        run: python -B -m unittest discover -s tests -v
+
+      - name: Build deterministic Skill ZIP and render release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tools/build_skill_zip.py --out dist/thaicue-skill.zip
+          python -B tools/render_release_notes.py render \
+            --tag "$TAG" \
+            --zip dist/thaicue-skill.zip \
+            --out dist/release-notes.md \
+            --sha-out dist/thaicue-skill.zip.sha256 \
+            --repo "$REPO"
+          (cd dist && sha256sum -c thaicue-skill.zip.sha256 --strict)
+
+      - name: Create GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            dist/thaicue-skill.zip \
+            dist/thaicue-skill.zip.sha256 \
+            --title "ThaiCue $TAG" \
+            --notes-file dist/release-notes.md \
+            --generate-notes
+
+      - name: Read-back verify published Release body and asset digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json tagName,body,assets > dist/release-view.json
+          python -B tools/render_release_notes.py verify \
+            --zip dist/thaicue-skill.zip \
+            --release-json dist/release-view.json
